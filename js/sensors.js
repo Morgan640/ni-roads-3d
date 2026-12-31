@@ -27,11 +27,16 @@ export class SensorManager {
     this.hasAbsoluteOrientation = false;
     this.smoothedHeading = null;
     this.lastHeadingEmitMs = 0;
+    this.ecoMode = false;
     this.gpsFilter = new GpsDriftFilter();
   }
 
   setBatterySaverAuto(enabled) {
     this.upsideDownAutoEnabled = Boolean(enabled);
+  }
+
+  setEcoMode(eco) {
+    this.ecoMode = Boolean(eco);
   }
 
   _emitSmoothedHeading(rawDeg) {
@@ -51,7 +56,8 @@ export class SensorManager {
 
     // Gentle low-pass circular filter (0.14) eliminates compass flicking
     this.smoothedHeading = ((this.smoothedHeading + delta * 0.14) % 360 + 360) % 360;
-    if (now - this.lastHeadingEmitMs < 60) return; // ~16 Hz smooth glide
+    const minInterval = this.ecoMode ? 120 : 60;
+    if (now - this.lastHeadingEmitMs < minInterval) return;
     this.lastHeadingEmitMs = now;
     this.hasDeviceHeading = true;
     this.onHeading?.(this.smoothedHeading);

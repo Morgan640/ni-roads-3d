@@ -10,8 +10,10 @@ const STORAGE_KEY = 'ballymena_roads_state_v3';
 
 export const DEFAULT_SETTINGS = {
   soundEnabled: true,
+  musicEnabled: true,
   hapticsEnabled: true,
   batterySaverAuto: true,
+  batteryEcoMode: false,
   weatherEffects: true,
   mapTheme: 'atlas',        // 'atlas' | 'dark' | 'trails' | 'topo'
   fogOpacity: 0.36,
@@ -80,8 +82,10 @@ export function sanitizeSettings(raw) {
   const s = raw && typeof raw === 'object' ? raw : {};
   return {
     soundEnabled: typeof s.soundEnabled === 'boolean' ? s.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    musicEnabled: typeof s.musicEnabled === 'boolean' ? s.musicEnabled : DEFAULT_SETTINGS.musicEnabled,
     hapticsEnabled: typeof s.hapticsEnabled === 'boolean' ? s.hapticsEnabled : DEFAULT_SETTINGS.hapticsEnabled,
     batterySaverAuto: typeof s.batterySaverAuto === 'boolean' ? s.batterySaverAuto : DEFAULT_SETTINGS.batterySaverAuto,
+    batteryEcoMode: typeof s.batteryEcoMode === 'boolean' ? s.batteryEcoMode : DEFAULT_SETTINGS.batteryEcoMode,
     weatherEffects: typeof s.weatherEffects === 'boolean' ? s.weatherEffects : DEFAULT_SETTINGS.weatherEffects,
     mapTheme: ALLOWED_MAP_THEMES.has(s.mapTheme) ? s.mapTheme : DEFAULT_SETTINGS.mapTheme,
     fogOpacity: clampNum(s.fogOpacity, 0.15, 0.92, DEFAULT_SETTINGS.fogOpacity),

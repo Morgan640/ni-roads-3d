@@ -41,6 +41,7 @@ import {
 import { soundEngine } from './audio.js';
 import { FogOfWar } from './fog.js';
 import { Buildings3DLayer } from './buildings3d.js';
+import { downloadOfflinePack, getOfflineCacheStats, clearOfflineTiles } from './offline.js';
 import { WeatherEngine } from './weather.js';
 import { SensorManager, SpeedSafetyMonitor, bearingBetween, distanceKm, shortestAngleDelta } from './sensors.js';
 import {
@@ -191,6 +192,8 @@ let targetLineLayer = null;
 let targetBeaconMarker = null;
 let playerMarker = null;
 let accuracyCircle = null;
+let lastMarkerSig = '';
+let lastRoadZoomBucket = null;
 let currentHeading = 0;
 let displayHeadingDeg = 0;
 let lastCompassAnchor = null;
@@ -495,7 +498,18 @@ function initMap() {
   });
 
   // Smoothly tilt between 2D (zoomed out) and 3D (zoomed in)
-  map.on('zoom zoomend', () => updateMapTilt());
+  map.on('zoom', () => updateMapTilt());
+  map.on('zoomend', () => {
+    updateMapTilt();
+    const bucket = Math.round(map.getZoom() * 2);
+    if (bucket !== lastRoadZoomBucket) {
+      updateRoadStyles();
+    }
+    if (playerMarker) {
+      const ll = playerMarker.getLatLng();
+      setPlayerMarker(ll.lat, ll.lng, currentHeading, isPlayerMoving);
+    }
+  });
 
   rebuildSampleCache();
   renderRoads();
@@ -525,23 +539,37 @@ function clearRoadLayers() {
   roadProgressLayers.clear();
 }
 
+function getRoadZoomScale() {
+  if (!map) return 1;
+  const z = map.getZoom();
+  if (z <= 13.5) return 0.9;
+  if (z <= 14.5) return 1.15;
+  if (z <= 15.5) return 1.48;
+  if (z <= 16.5) return 1.95;
+  if (z <= 17.5) return 2.48;
+  return 2.95;
+}
+
 function renderRoads() {
   clearRoadLayers();
   const thresholdPct = Math.round(getCompletionThreshold() * 100);
   const safeColor = sanitizeHexColor(state.settings.roadColor);
   const isDarkTheme = state.settings.mapTheme === 'dark';
+  const scale = getRoadZoomScale();
+  lastRoadZoomBucket = map ? Math.round(map.getZoom() * 2) : null;
 
   for (const road of ROADS) {
     const isDone = state.completedRoads.includes(road.id);
     const meta = ROAD_CATEGORIES[road.category] || ROAD_CATEGORIES.residential;
     const segments = getRoadSegments(road);
+    const baseW = meta.weight * scale;
 
     if (isDone) {
-      // 3D raised bevel curb wall around completed roads
+      // 3D raised bevel sidewalk/curb wall around completed Pokémon GO-style lane
       const halo = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(255, 255, 255, 0.34)' : 'rgba(15, 23, 42, 0.72)',
-        weight: meta.weight + 6.4,
-        opacity: 0.95,
+        color: isDarkTheme ? 'rgba(255, 255, 255, 0.42)' : 'rgba(15, 23, 42, 0.78)',
+        weight: baseW + 5.8,
+        opacity: 0.96,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
@@ -549,10 +577,10 @@ function renderRoads() {
       }).addTo(map);
       roadHaloLayers.set(road.id, halo);
 
-      // Glossy top road ribbon
+      // Vibrant glossy road surface
       const baseLine = L.polyline(segments, {
         color: safeColor,
-        weight: meta.weight + 2.4,
+        weight: baseW + 1.8,
         opacity: 1,
         lineCap: 'round',
         lineJoin: 'round',
@@ -561,11 +589,12 @@ function renderRoads() {
       baseLine.bindPopup(() => buildRoadPopup(road, thresholdPct));
       roadLayers.set(road.id, baseLine);
 
-      // Crisp specular crown highlight catching sunlight down the road center
+      // Crisp specular center lane stripe catching daylight/glow
       const sheen = L.polyline(segments, {
-        color: 'rgba(255, 255, 255, 0.44)',
-        weight: Math.max(1.2, meta.weight * 0.32),
-        opacity: 0.9,
+        color: 'rgba(255, 255, 255, 0.56)',
+        weight: Math.max(1.3, baseW * 0.24),
+        opacity: 0.92,
+        dashArray: scale >= 1.8 ? `${Math.round(9 * scale)} ${Math.round(7 * scale)}` : null,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
@@ -573,11 +602,11 @@ function renderRoads() {
       }).addTo(map);
       roadHighlightLayers.set(road.id, sheen);
     } else {
-      // Subtle raised game-board curb casing for unexplored roads (Pokémon GO feel!)
+      // Clean Pokémon GO-style sidewalk curb + crisp bright paved roadbed
       const curb = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(15, 23, 42, 0.65)' : 'rgba(14, 54, 72, 0.42)',
-        weight: Math.max(3.6, meta.weight + 0.6),
-        opacity: 0.78,
+        color: isDarkTheme ? 'rgba(56, 189, 248, 0.34)' : 'rgba(18, 92, 114, 0.52)',
+        weight: Math.max(3.8, baseW + 2.2),
+        opacity: 0.88,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
@@ -586,9 +615,9 @@ function renderRoads() {
       roadHaloLayers.set(road.id, curb);
 
       const baseLine = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(148, 197, 255, 0.38)' : 'rgba(235, 248, 255, 0.62)',
-        weight: Math.max(2.0, meta.weight * 0.62),
-        opacity: 0.85,
+        color: isDarkTheme ? 'rgba(30, 58, 102, 0.88)' : 'rgba(241, 250, 255, 0.84)',
+        weight: Math.max(2.2, baseW * 0.72),
+        opacity: 0.92,
         lineCap: 'round',
         lineJoin: 'round',
         pane: 'overlayPane'
@@ -599,7 +628,7 @@ function renderRoads() {
 
     const partialLine = L.polyline([], {
       color: safeColor,
-      weight: meta.weight + 1.8,
+      weight: baseW + 1.4,
       opacity: 0.98,
       lineCap: 'round',
       lineJoin: 'round',
@@ -712,8 +741,8 @@ function updateMiniAvatar() {
 /**
  * Animated customizable 3D-shaded walking trainer showing exact GPS location & heading.
  */
-function buildCharacterIcon(headingDeg, walking) {
-  const svg = renderExplorerSvg(state.character, { size: 56, showShadow: true });
+function buildCharacterIcon(headingDeg, walking, view = 'back') {
+  const svg = renderExplorerSvg(state.character, { size: 56, showShadow: true, view });
   const html = `
     <div class="player-marker-wrap">
       <span class="player-pulse"></span>
@@ -731,18 +760,27 @@ function buildCharacterIcon(headingDeg, walking) {
   return L.divIcon({
     className: '',
     html,
-    iconSize: [78, 78],
-    iconAnchor: [39, 54]
+    iconSize: [78, 86],
+    iconAnchor: [39, 64]
   });
 }
 
 function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters = null) {
-  const icon = buildCharacterIcon(headingDeg, walking);
+  const view = map && map.getZoom() >= 14.2 ? 'back' : 'front';
+  const ch = state.character || DEFAULT_CHARACTER;
+  const headingBucket = Math.round(headingDeg / 4) * 4;
+  const sig = `${view}|${headingBucket}|${walking ? 1 : 0}|${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}`;
+
   if (!playerMarker) {
-    playerMarker = L.marker([lat, lng], { icon, pane: 'ni-player-pane' }).addTo(map);
+    lastMarkerSig = sig;
+    playerMarker = L.marker([lat, lng], { icon: buildCharacterIcon(headingDeg, walking, view), pane: 'ni-player-pane' }).addTo(map);
   } else {
     playerMarker.setLatLng([lat, lng]);
-    playerMarker.setIcon(icon);
+    // Skip tearing down the SVG DOM when appearance/state hasn't meaningfully changed (saves battery!)
+    if (sig !== lastMarkerSig) {
+      lastMarkerSig = sig;
+      playerMarker.setIcon(buildCharacterIcon(headingDeg, walking, view));
+    }
   }
 
   // Show exact GPS accuracy ring around the character when live GPS provides it
@@ -1344,6 +1382,8 @@ function setBatterySaver(active, fromSensor = false) {
 
   if (active) {
     overlay.classList.remove('hidden');
+    weather?.setPaused(true);
+    soundEngine.setMusicPaused(true);
     if (!state.batterySaverUsed) {
       state.batterySaverUsed = true;
       checkAchievements();
@@ -1355,6 +1395,10 @@ function setBatterySaver(active, fromSensor = false) {
   } else {
     overlay.classList.add('hidden');
     clearInterval(saverClockInterval);
+    if (!document.hidden) {
+      weather?.setPaused(false);
+      soundEngine.setMusicPaused(false);
+    }
     if (!fromSensor) soundEngine.playDimToggle(false);
   }
 }
@@ -2105,8 +2149,16 @@ function renderSettingsTab(body) {
       </div>
     </div>
 
-    <div class="section-heading">Feedback &amp; Sensors</div>
+    <div class="section-heading">Feedback &amp; Audio</div>
     <div class="setting-group">
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Background Music</div>
+          <div class="setting-sub">Chill copyright-free ambient soundtrack</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="opt-music" ${s.musicEnabled !== false ? 'checked' : ''}><span class="toggle-track"></span></label>
+      </div>
+
       <div class="setting-row">
         <div>
           <div class="setting-label">Audio Completion Chime</div>
@@ -2125,6 +2177,17 @@ function renderSettingsTab(body) {
         </div>
         <label class="toggle"><input type="checkbox" id="opt-haptics" ${s.hapticsEnabled ? 'checked' : ''}><span class="toggle-track"></span></label>
       </div>
+    </div>
+
+    <div class="section-heading">Battery &amp; Offline Assets</div>
+    <div class="setting-group">
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Eco Battery Mode</div>
+          <div class="setting-sub">Lower FPS, DPR &amp; shadows for longer walks</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="opt-eco" ${s.batteryEcoMode ? 'checked' : ''}><span class="toggle-track"></span></label>
+      </div>
 
       <div class="setting-row">
         <div>
@@ -2135,6 +2198,18 @@ function renderSettingsTab(body) {
           <button class="mini-btn" id="test-saver-btn" type="button">Try</button>
           <label class="toggle"><input type="checkbox" id="opt-saver" ${s.batterySaverAuto ? 'checked' : ''}><span class="toggle-track"></span></label>
         </div>
+      </div>
+    </div>
+
+    <div class="offline-pack-card">
+      <div class="setting-label" style="display:flex;align-items:center;gap:6px;">📥 Offline Asset Pack</div>
+      <div id="offline-status" class="setting-sub">Checking offline storage…</div>
+      <div id="offline-progress-wrap" class="offline-progress-track hidden">
+        <div id="offline-progress-fill" class="offline-progress-fill" style="width:0%;"></div>
+      </div>
+      <div class="btn-row" style="margin-top:2px;">
+        <button class="mini-btn accent" id="download-offline-btn" type="button">Download All Assets</button>
+        <button class="mini-btn" id="clear-offline-btn" type="button">Clear Tiles</button>
       </div>
     </div>
 
@@ -2352,6 +2427,88 @@ function renderSettingsTab(body) {
     markSettingsModified();
     saveState(state);
   };
+  const musicToggle = body.querySelector('#opt-music');
+  if (musicToggle) {
+    musicToggle.onchange = (e) => {
+      s.musicEnabled = e.target.checked;
+      soundEngine.setMusicEnabled(s.musicEnabled);
+      markSettingsModified();
+      saveState(state);
+    };
+  }
+  const ecoToggle = body.querySelector('#opt-eco');
+  if (ecoToggle) {
+    ecoToggle.onchange = (e) => {
+      s.batteryEcoMode = e.target.checked;
+      applyEcoMode(s.batteryEcoMode);
+      markSettingsModified();
+      saveState(state);
+      showToast({
+        type: 'landmark',
+        icon: '🔋',
+        kicker: 'Battery Optimization',
+        title: s.batteryEcoMode ? 'Eco Mode enabled (lower FPS & GPU)' : 'Full 3D graphics enabled'
+      });
+    };
+  }
+  const dlBtn = body.querySelector('#download-offline-btn');
+  const dlClearBtn = body.querySelector('#clear-offline-btn');
+  const dlStatus = body.querySelector('#offline-status');
+  const dlBarWrap = body.querySelector('#offline-progress-wrap');
+  const dlBarFill = body.querySelector('#offline-progress-fill');
+  if (dlStatus) {
+    getOfflineCacheStats().then((st) => {
+      if (!st.supported) {
+        dlStatus.textContent = 'Offline caching unavailable in this browser.';
+        if (dlBtn) dlBtn.disabled = true;
+      } else if (st.tileCount > 0) {
+        dlStatus.textContent = `${st.tileCount} local map tiles + app files cached offline.`;
+      } else {
+        dlStatus.textContent = 'Download app files, roads, 3D buildings & map tiles for lower battery use.';
+      }
+    });
+  }
+  if (dlBtn) {
+    dlBtn.onclick = async () => {
+      dlBtn.disabled = true;
+      dlBtn.textContent = 'Downloading…';
+      dlBarWrap?.classList.remove('hidden');
+      const theme = getMapThemeMeta(s.mapTheme);
+      const center = getPlayerPos();
+      try {
+        const res = await downloadOfflinePack({
+          center,
+          themeUrl: theme.url,
+          themeSubdomains: theme.subdomains,
+          onExtraFetch: async () => {
+            await Promise.allSettled([
+              loadLocalRoadsNetwork(false),
+              buildings3d?.ensureBuildingsNear(center[0], center[1])
+            ]);
+          },
+          onProgress: ({ label, pct }) => {
+            if (dlStatus) dlStatus.textContent = `${label} (${pct}%)`;
+            if (dlBarFill) dlBarFill.style.width = `${pct}%`;
+          }
+        });
+        if (dlStatus) dlStatus.textContent = `Saved! ${res.tileCount} map tiles + app assets cached offline.`;
+        showToast({ type: 'achievement', icon: '📥', kicker: 'Offline Ready', title: `${res.tileCount} map tiles saved for walks` });
+      } catch (err) {
+        if (dlStatus) dlStatus.textContent = err?.message || 'Could not finish offline download.';
+      } finally {
+        dlBtn.disabled = false;
+        dlBtn.textContent = 'Download All Assets';
+      }
+    };
+  }
+  if (dlClearBtn) {
+    dlClearBtn.onclick = async () => {
+      await clearOfflineTiles();
+      if (dlStatus) dlStatus.textContent = 'Offline map tile cache cleared.';
+      if (dlBarFill) dlBarFill.style.width = '0%';
+      dlBarWrap?.classList.add('hidden');
+    };
+  }
   body.querySelector('#opt-haptics').onchange = (e) => {
     s.hapticsEnabled = e.target.checked;
     markSettingsModified();
@@ -2464,6 +2621,8 @@ function renderSettingsTab(body) {
 function applyStateToUI() {
   const s = state.settings;
   soundEngine.setEnabled(s.soundEnabled);
+  soundEngine.setMusicEnabled(s.musicEnabled !== false);
+  applyEcoMode(Boolean(s.batteryEcoMode));
   if (weather) {
     weather.setEnabled(s.weatherEffects);
   }
@@ -2927,12 +3086,46 @@ function syncStageAtmosphere(condition) {
   }
 }
 
+function setSplashProgress(pct, label) {
+  const fill = $('splash-bar-fill');
+  const status = $('splash-status');
+  const pctEl = $('splash-pct');
+  const safePct = Math.max(0, Math.min(100, Math.round(pct)));
+  if (fill) fill.style.width = `${safePct}%`;
+  if (status && label) status.textContent = label;
+  if (pctEl) pctEl.textContent = `${safePct}%`;
+}
+
+function hideSplashScreen() {
+  const splash = $('splash-screen');
+  if (!splash || splash.classList.contains('hidden-splash')) return;
+  setSplashProgress(100, 'Ready to explore!');
+  setTimeout(() => {
+    splash.classList.add('hidden-splash');
+    setTimeout(() => {
+      splash.style.display = 'none';
+    }, 620);
+  }, 180);
+}
+
+function applyEcoMode(eco) {
+  const enabled = Boolean(eco);
+  document.body.classList.toggle('eco-mode', enabled);
+  if (weather) weather.setEcoMode(enabled);
+  if (fog) fog.setEcoMode(enabled);
+  if (buildings3d) buildings3d.setEcoMode(enabled);
+  if (sensors) sensors.setEcoMode(enabled);
+}
+
 // ── Bootstrap ────────────────────────────────────────────────────────────────
 function bootstrap() {
+  setSplashProgress(22, 'Initializing 3D map & camera…');
   soundEngine.setEnabled(state.settings.soundEnabled);
+  soundEngine.setMusicEnabled(state.settings.musicEnabled !== false);
   initMap();
   syncStageAtmosphere('cloudy');
 
+  setSplashProgress(45, 'Starting live atmosphere…');
   weather = new WeatherEngine($('weather-canvas'), (info) => {
     $('weather-icon').innerHTML = weatherIconSvg(info.condition);
     $('weather-temp').textContent = info.temp !== null ? `${info.temp}°` : '--°';
@@ -3000,11 +3193,13 @@ function bootstrap() {
     }
   });
   sensors.setBatterySaverAuto(state.settings.batterySaverAuto);
+  applyEcoMode(Boolean(state.settings.batteryEcoMode));
 
+  setSplashProgress(72, 'Loading street network & 3D buildings…');
   bindEvents();
   bindAuthEvents();
   updateHudStats();
-  loadLocalRoadsNetwork(false);
+  const roadsPromise = Promise.resolve(loadLocalRoadsNetwork(false)).catch(() => {});
 
   // Automatically start tracking on app launch without displaying walk-mode UI
   sensors.startGps();
@@ -3014,6 +3209,17 @@ function bootstrap() {
   };
   document.addEventListener('pointerdown', activateSensorsSilently, { once: true, passive: true });
   document.addEventListener('touchstart', activateSensorsSilently, { once: true, passive: true });
+
+  // Pause rendering & audio when tab/app is backgrounded to save battery
+  document.addEventListener('visibilitychange', () => {
+    const hidden = document.hidden;
+    if (weather) weather.setPaused(hidden || batterySaverActive);
+    soundEngine.setMusicPaused(hidden || batterySaverActive);
+    if (!hidden) {
+      fog?.scheduleRender();
+      buildings3d?.scheduleRender();
+    }
+  });
 
   // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
   if (!currentSession && !isGuestDismissed()) {
@@ -3036,6 +3242,14 @@ function bootstrap() {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
+
+  // Smoothly finish splash screen once essentials settle (guaranteed max ~1.4s so offline never stalls)
+  setSplashProgress(90, 'Finishing atmosphere…');
+  const maxSplashTimer = setTimeout(() => hideSplashScreen(), 1400);
+  roadsPromise.finally(() => {
+    clearTimeout(maxSplashTimer);
+    setTimeout(() => hideSplashScreen(), 380);
+  });
 }
 
 bootstrap();

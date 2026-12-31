@@ -27,9 +27,17 @@ export class FogOfWar {
     this.scheduleRender();
   }
 
+  setEcoMode(eco) {
+    const next = Boolean(eco);
+    if (this.ecoMode === next) return;
+    this.ecoMode = next;
+    this.resize();
+  }
+
   resize() {
     const size = this.map.getSize();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = this.ecoMode ? 1.0 : 1.5;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.canvas.width = Math.max(1, Math.floor(size.x * dpr));
     this.canvas.height = Math.max(1, Math.floor(size.y * dpr));
     this.canvas.style.width = `${size.x}px`;
@@ -57,11 +65,11 @@ export class FogOfWar {
   }
 
   scheduleRender() {
-    if (this.pending) return;
+    if (this.pending || document.hidden) return;
     this.pending = true;
     requestAnimationFrame(() => {
       this.pending = false;
-      this.render();
+      if (!document.hidden) this.render();
     });
   }
 
