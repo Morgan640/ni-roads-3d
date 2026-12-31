@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v13';
+const CACHE_NAME = 'ni-roads-v14';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const STATIC_ASSETS = [
   './js/app.js',
   './js/auth.js',
   './js/audio.js',
+  './js/buildings3d.js',
   './js/fog.js',
   './js/overpass.js',
   './js/weather.js',

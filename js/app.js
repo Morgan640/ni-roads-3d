@@ -40,6 +40,7 @@ import {
 } from './overpass.js';
 import { soundEngine } from './audio.js';
 import { FogOfWar } from './fog.js';
+import { Buildings3DLayer } from './buildings3d.js';
 import { WeatherEngine } from './weather.js';
 import { SensorManager, SpeedSafetyMonitor, bearingBetween, distanceKm, shortestAngleDelta } from './sensors.js';
 import {
@@ -177,6 +178,7 @@ saveState(state);
 let map;
 let tileLayer = null;
 let fog;
+let buildings3d;
 let weather;
 let sensors;
 let roadLayers = new Map();
@@ -314,6 +316,7 @@ function updateMapTilt(instant = false) {
   root.setProperty('--map-tilt', `${deg.toFixed(2)}deg`);
   root.setProperty('--map-scale', `${scale.toFixed(4)}`);
   root.setProperty('--tilt-factor', `${factor.toFixed(3)}`);
+  if (buildings3d) buildings3d.setAtmosphere({ tiltFactor: factor });
 
   if (instant && stage) {
     // Force reflow before re-enabling transitions
@@ -370,6 +373,7 @@ function applyMapTheme(themeId) {
   const attrEl = $('map-attribution');
   if (attrEl) attrEl.innerHTML = theme.attr;
   if (fog) fog.setTheme(theme.id);
+  if (buildings3d) buildings3d.setAtmosphere({ theme: theme.id });
 }
 
 function bearingToCardinal(deg) {
@@ -475,7 +479,9 @@ function initMap() {
   fog.setOpacity(state.settings.fogOpacity);
   fog.setDefaultRadius(state.settings.revealRadiusMeters);
 
-  // Load crisp Voyager Atlas map theme (or user's saved theme)
+  buildings3d = new Buildings3DLayer(map, $('buildings-canvas'));
+
+  // Load crisp Explorer Day map theme (or user's saved theme)
   applyMapTheme(state.settings.mapTheme);
 
   document.documentElement.style.setProperty('--road-red', sanitizeHexColor(state.settings.roadColor));
@@ -505,6 +511,7 @@ function initMap() {
   // Open right in Pokémon GO-style 3D street view around the player / Ballymena
   map.setView(startPos, 15.6, { animate: false });
   updateMapTilt(true);
+  buildings3d.ensureBuildingsNear(startPos[0], startPos[1]);
 }
 
 function clearRoadLayers() {
@@ -706,14 +713,16 @@ function updateMiniAvatar() {
  * Animated customizable 3D-shaded walking trainer showing exact GPS location & heading.
  */
 function buildCharacterIcon(headingDeg, walking) {
-  const svg = renderExplorerSvg(state.character, { size: 48, showShadow: true });
+  const svg = renderExplorerSvg(state.character, { size: 56, showShadow: true });
   const html = `
     <div class="player-marker-wrap">
       <span class="player-pulse"></span>
       <span class="player-pulse secondary"></span>
+      <span class="player-cast-shadow"></span>
       <span class="player-ground-ring"></span>
       <span class="player-cone" style="transform:rotate(${Math.round(headingDeg)}deg)"></span>
       <div class="player-tilt-stand">
+        <span class="player-head-pip"></span>
         <div class="player-character ${walking ? 'walking' : ''}">
           ${svg}
         </div>
@@ -722,8 +731,8 @@ function buildCharacterIcon(headingDeg, walking) {
   return L.divIcon({
     className: '',
     html,
-    iconSize: [68, 68],
-    iconAnchor: [34, 46]
+    iconSize: [78, 78],
+    iconAnchor: [39, 54]
   });
 }
 
@@ -1130,11 +1139,12 @@ function completeRoad(road, celebrationCoords = null) {
   refreshDrawerIfOpen();
 }
 
-function processPositionMatch(lat, lng, speedKmh = null) {
+function processPositionMatch(lat, lng, speedKmh = null, isStationary = false, accuracyMeters = null) {
   ensureTodayCounters();
-  if (state.lastPosition) {
+  const accurateForDist = typeof accuracyMeters !== 'number' || accuracyMeters <= 28;
+  if (state.lastPosition && !isStationary && accurateForDist) {
     const stepKm = distanceKm(state.lastPosition, [lat, lng]);
-    if (stepKm > 0.002 && stepKm < 5) {
+    if (stepKm >= 0.006 && stepKm <= 0.5) {
       state.totalDistanceKm += stepKm;
       state.todayDistanceKm = (state.todayDistanceKm || 0) + stepKm;
     }
@@ -2912,6 +2922,9 @@ function syncStageAtmosphere(condition) {
   const tod = h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night';
   stage.dataset.time = tod;
   stage.dataset.weather = condition || 'cloudy';
+  if (buildings3d) {
+    buildings3d.setAtmosphere({ weather: condition || 'cloudy', timeOfDay: tod });
+  }
 }
 
 // ── Bootstrap ────────────────────────────────────────────────────────────────
@@ -2938,39 +2951,44 @@ function bootstrap() {
   });
 
   sensors = new SensorManager({
+    onRawSpeed: (speedMs, timestamp) => {
+      // Independent of position drift filter so safety modal always sees >15 mph speeds
+      speedMonitor.update(speedMs, timestamp);
+      if (speedMonitor.modalVisible && typeof speedMs === 'number') {
+        updateSpeedWarningReadout(speedMs);
+      }
+    },
     onPosition: (pos) => {
       maybeRefreshLiveWeather(pos.lat, pos.lng, false);
+      if (buildings3d && map.getZoom() >= 14.0) {
+        buildings3d.ensureBuildingsNear(pos.lat, pos.lng);
+      }
 
       // Steady GPS compass fallback only when device magnetometer isn't active
-      if (!sensors.hasDeviceHeading) {
+      if (!sensors.hasDeviceHeading && !pos.isStationary) {
         const goodAcc = typeof pos.accuracy !== 'number' || pos.accuracy <= 25;
-        if (typeof pos.speedMs === 'number' && pos.speedMs >= 0.8 && typeof pos.heading === 'number' && Number.isFinite(pos.heading)) {
+        if (typeof pos.speedMs === 'number' && pos.speedMs >= 0.9 && typeof pos.heading === 'number' && Number.isFinite(pos.heading)) {
           updateCompass(pos.heading, { smooth: true });
           lastCompassAnchor = [pos.lat, pos.lng];
         } else if (goodAcc) {
           if (!lastCompassAnchor) {
             lastCompassAnchor = [pos.lat, pos.lng];
-          } else if (distanceKm(lastCompassAnchor, [pos.lat, pos.lng]) >= 0.012) {
+          } else if (distanceKm(lastCompassAnchor, [pos.lat, pos.lng]) >= 0.014) {
             updateCompass(bearingBetween(lastCompassAnchor, [pos.lat, pos.lng]), { smooth: true });
             lastCompassAnchor = [pos.lat, pos.lng];
           }
         }
       }
 
-      // Feed raw speedMs into safety monitor (ignores null/invalid values gracefully)
-      speedMonitor.update(pos.speedMs, pos.timestamp);
-      if (speedMonitor.modalVisible && typeof pos.speedMs === 'number') {
-        updateSpeedWarningReadout(pos.speedMs);
-      }
-      const moving = typeof pos.speedKmh === 'number' && Number.isFinite(pos.speedKmh) && pos.speedKmh > 1.2;
+      const moving = !pos.isStationary && typeof pos.speedKmh === 'number' && Number.isFinite(pos.speedKmh) && pos.speedKmh > 1.8;
       if (moving) markCharacterMoving();
       setPlayerMarker(pos.lat, pos.lng, currentHeading, moving || isPlayerMoving, pos.accuracy);
-      if (followPlayer) {
+      if (followPlayer && !pos.isStationary) {
         map.panTo([pos.lat, pos.lng], { animate: true, duration: 0.45 });
       }
-      const gpsAccurateEnough = typeof pos.accuracy !== 'number' || pos.accuracy <= 45;
+      const gpsAccurateEnough = typeof pos.accuracy !== 'number' || pos.accuracy <= 30;
       if (gpsAccurateEnough) {
-        processPositionMatch(pos.lat, pos.lng, pos.speedKmh);
+        processPositionMatch(pos.lat, pos.lng, pos.speedKmh, pos.isStationary, pos.accuracy);
       }
     },
     onHeading: (deg) => updateCompass(deg),
