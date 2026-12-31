@@ -1,4 +1,6 @@
-const CACHE_NAME = 'ni-roads-v14';
+const CACHE_NAME = 'ni-roads-v15';
+const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
+
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -9,6 +11,7 @@ const STATIC_ASSETS = [
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',
+  './js/offline.js',
   './js/overpass.js',
   './js/weather.js',
   './js/sensors.js',
@@ -22,6 +25,17 @@ const STATIC_ASSETS = [
   './assets/favicon.png'
 ];
 
+const TILE_HOSTS = [
+  'server.arcgisonline.com',
+  'tile.openstreetmap.org',
+  'tile-cyclosm.openstreetmap.fr',
+  'tile.opentopomap.org'
+];
+
+function isTileHost(hostname) {
+  return TILE_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).then(() => self.skipWaiting())
@@ -31,7 +45,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+      Promise.all(
+        keys
+          .filter((k) => k !== CACHE_NAME && k !== TILE_CACHE_NAME)
+          .map((k) => caches.delete(k))
+      )
     ).then(() => self.clients.claim())
   );
 });
@@ -41,22 +59,46 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
-  // Keep live weather & Overpass API fresh from network
+
+  // Keep live weather & Overpass API fresh from network (fallback to cache offline)
   if (url.hostname.includes('open-meteo.com') || url.hostname.includes('overpass')) {
     event.respondWith(fetch(request).catch(() => caches.match(request)));
     return;
   }
 
+  // Cache-first for map tiles so downloaded offline packs save battery & data
+  if (isTileHost(url.hostname)) {
+    event.respondWith(
+      caches.open(TILE_CACHE_NAME).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) return cached;
+          return fetch(request)
+            .then((res) => {
+              if (res && (res.ok || res.type === 'opaque')) {
+                cache.put(request, res.clone()).catch(() => {});
+              }
+              return res;
+            })
+            .catch(() => cached);
+        })
+      )
+    );
+    return;
+  }
+
+  // Cache-first for app shell & static assets
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
-      return fetch(request).then((response) => {
-        if (response && response.status === 200 && url.origin === self.location.origin) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
-        }
-        return response;
-      }).catch(() => cached);
+      return fetch(request)
+        .then((response) => {
+          if (response && response.status === 200 && url.origin === self.location.origin) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => cached);
     })
   );
 });

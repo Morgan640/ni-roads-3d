@@ -184,9 +184,17 @@ export class Buildings3DLayer {
     this.scheduleRender();
   }
 
+  setEcoMode(eco) {
+    const next = Boolean(eco);
+    if (this.ecoMode === next) return;
+    this.ecoMode = next;
+    this.resize();
+  }
+
   resize() {
     const size = this.map.getSize();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = this.ecoMode ? 1.0 : 1.5;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.canvas.width = Math.max(1, Math.floor(size.x * dpr));
     this.canvas.height = Math.max(1, Math.floor(size.y * dpr));
     this.canvas.style.width = `${size.x}px`;
@@ -198,11 +206,11 @@ export class Buildings3DLayer {
   }
 
   scheduleRender() {
-    if (this.pending) return;
+    if (this.pending || document.hidden) return;
     this.pending = true;
     requestAnimationFrame(() => {
       this.pending = false;
-      this.render();
+      if (!document.hidden) this.render();
     });
   }
 
@@ -345,8 +353,9 @@ export class Buildings3DLayer {
     }
     visible.sort((a, b) => a.cyPx - b.cyPx);
 
-    // Cap on super wide views so phones always stay silky 60fps
-    const list = visible.length > 360 ? visible.slice(visible.length - 360) : visible;
+    // Cap on super wide views so phones always stay silky & cool
+    const maxCount = this.ecoMode ? 160 : 360;
+    const list = visible.length > maxCount ? visible.slice(visible.length - maxCount) : visible;
 
     ctx.save();
     ctx.globalAlpha = zoomFade;
@@ -426,7 +435,7 @@ export class Buildings3DLayer {
         ctx.stroke();
 
         // Tiny glowing/reflective window dots on taller/wider visible walls
-        if (b.h >= 8 && heightPx >= 12 && len >= 18 && sunDot > -0.55) {
+        if (!this.ecoMode && b.h >= 8 && heightPx >= 12 && len >= 18 && sunDot > -0.55) {
           const rows = Math.min(3, Math.floor(heightPx / 9));
           const cols = Math.min(5, Math.floor(len / 9));
           ctx.fillStyle = pal.window;

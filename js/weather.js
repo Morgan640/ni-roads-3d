@@ -56,6 +56,10 @@ export class WeatherEngine {
     this.boltAlpha = 0;
     this.nextLightning = 5 + Math.random() * 6;
     this.nextRipple = 0.08;
+    this.ecoMode = false;
+    this.paused = false;
+    this.targetFrameMs = 33; // ~30fps saves significant GPU battery vs 60-120fps
+    this.lastDrawTime = 0;
     this.reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     window.addEventListener('resize', () => this.resize());
@@ -65,7 +69,8 @@ export class WeatherEngine {
   }
 
   resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const maxDpr = this.ecoMode ? 1.0 : 1.5;
+    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.width = window.innerWidth;
     this.height = window.innerHeight;
     this.canvas.width = Math.floor(this.width * dpr);
@@ -75,10 +80,39 @@ export class WeatherEngine {
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  setEcoMode(eco) {
+    const next = Boolean(eco);
+    if (this.ecoMode === next) return;
+    this.ecoMode = next;
+    this.targetFrameMs = next ? 56 : 33; // ~18fps eco vs ~30fps normal
+    this.resize();
+    this._seedParticles();
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (this.paused) {
+      this.stopLoop();
+      this.ctx.clearRect(0, 0, this.width, this.height);
+    } else if (this.enabled) {
+      this.startLoop();
+    }
+  }
+
   setEnabled(enabled) {
     this.enabled = Boolean(enabled);
     if (!this.enabled) {
+      this.stopLoop();
       this.ctx.clearRect(0, 0, this.width, this.height);
+    } else if (!this.paused) {
+      this.startLoop();
+    }
+  }
+
+  stopLoop() {
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = null;
     }
   }
 
@@ -145,11 +179,13 @@ export class WeatherEngine {
     this.fogBands = [];
     this.boltPoints = [];
     const c = this.activeCondition;
+    const ecoScale = this.ecoMode ? 0.45 : 1;
     const windBoost = Math.min(2.2, Math.max(0.7, ((this.liveData.wind || 12) / 14)));
 
     if (c === 'clear') {
       // Warm sparkling sun motes floating across the overworld
-      for (let i = 0; i < 36; i++) {
+      const count = Math.round(36 * ecoScale);
+      for (let i = 0; i < count; i++) {
         this.particles.push({
           x: Math.random() * this.width,
           y: Math.random() * this.height,
@@ -165,10 +201,11 @@ export class WeatherEngine {
 
     if (c === 'cloudy') {
       // Drifting translucent cloud shadows across the ground (Pokémon GO signature!)
-      for (let i = 0; i < 5; i++) {
+      const cloudCount = Math.max(2, Math.round(5 * ecoScale));
+      for (let i = 0; i < cloudCount; i++) {
         this.clouds.push({
           x: Math.random() * (this.width + 260) - 130,
-          y: this.height * (0.12 + (i / 5) * 0.78) + (Math.random() - 0.5) * 50,
+          y: this.height * (0.12 + (i / cloudCount) * 0.78) + (Math.random() - 0.5) * 50,
           rx: 120 + Math.random() * 140,
           ry: 48 + Math.random() * 44,
           speed: (14 + Math.random() * 14) * windBoost,
@@ -176,7 +213,8 @@ export class WeatherEngine {
         });
       }
       // Gentle swirling breeze streaks
-      for (let i = 0; i < 8; i++) {
+      const streakCount = Math.max(3, Math.round(8 * ecoScale));
+      for (let i = 0; i < streakCount; i++) {
         this.windStreaks.push({
           x: Math.random() * this.width,
           y: this.height * (0.15 + Math.random() * 0.72),
@@ -191,7 +229,8 @@ export class WeatherEngine {
     }
 
     if (c === 'drizzle' || c === 'rain' || c === 'heavy_rain' || c === 'thunder') {
-      const count = c === 'drizzle' ? 62 : c === 'rain' ? 130 : c === 'heavy_rain' ? 210 : 240;
+      const baseCount = c === 'drizzle' ? 62 : c === 'rain' ? 130 : c === 'heavy_rain' ? 210 : 240;
+      const count = Math.round(baseCount * ecoScale);
       const speedBase = c === 'drizzle' ? 370 : c === 'rain' ? 540 : 720;
       const lenBase = c === 'drizzle' ? 13 : c === 'rain' ? 20 : 28;
       for (let i = 0; i < count; i++) {
@@ -266,12 +305,20 @@ export class WeatherEngine {
   }
 
   startLoop() {
-    if (this.rafId) return;
+    if (this.rafId || !this.enabled || this.paused) return;
     this.lastTime = performance.now();
+    this.lastDrawTime = 0;
     const tick = (now) => {
-      const dt = Math.min(0.05, (now - this.lastTime) / 1000);
-      this.lastTime = now;
-      this.draw(dt, now / 1000);
+      if (!this.enabled || this.paused) {
+        this.rafId = null;
+        return;
+      }
+      if (!document.hidden && now - this.lastDrawTime >= this.targetFrameMs) {
+        const dt = Math.min(0.08, (now - this.lastTime) / 1000);
+        this.lastTime = now;
+        this.lastDrawTime = now;
+        this.draw(dt, now / 1000);
+      }
       this.rafId = requestAnimationFrame(tick);
     };
     this.rafId = requestAnimationFrame(tick);
