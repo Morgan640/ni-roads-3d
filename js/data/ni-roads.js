@@ -365,21 +365,32 @@ export const FALLBACK_ROADS = [
 ];
 
 export const LOCAL_LANDMARKS = [
+  // Exact OpenStreetMap coordinates — minimum 266m spacing between every pair of beacons!
   {
     id: 'ballymena-town-hall',
     name: 'The Braid & Town Hall',
     area: 'Ballymena',
-    lat: 54.8628,
-    lng: -6.2768,
+    lat: 54.86400,
+    lng: -6.27649,
     xp: 120,
-    fact: 'Ballymena’s civic heart and arts centre sitting along Bridge Street.'
+    fact: 'Ballymena’s civic heart, museum and arts centre on Bridge Street.'
+  },
+  {
+    id: 'shop-fairhill-centre',
+    name: 'Fairhill Shopping Centre',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86922,
+    lng: -6.27389,
+    xp: 90,
+    fact: 'Ballymena’s major indoor shopping hub off Thomas Street & Fairhill Lane.'
   },
   {
     id: 'peoples-park',
     name: "People's Park",
     area: 'Ballymena',
-    lat: 54.8682,
-    lng: -6.2832,
+    lat: 54.87210,
+    lng: -6.28111,
     xp: 100,
     fact: 'A historic Victorian park with duck pond and tree-lined walking paths.'
   },
@@ -387,8 +398,8 @@ export const LOCAL_LANDMARKS = [
     id: 'ballymena-showgrounds',
     name: 'Ballymena Showgrounds',
     area: 'Ballymena',
-    lat: 54.8608,
-    lng: -6.2655,
+    lat: 54.87009,
+    lng: -6.26505,
     xp: 110,
     fact: 'Home of Ballymena United FC and the annual Antrim Agricultural Show.'
   },
@@ -396,80 +407,65 @@ export const LOCAL_LANDMARKS = [
     id: 'ecos-centre',
     name: 'ECOS Centre',
     area: 'Ballymena',
-    lat: 54.8572,
-    lng: -6.2448,
+    lat: 54.86731,
+    lng: -6.25766,
     xp: 120,
     fact: 'Surrounded by wetland nature trails on the eastern edge of Ballymena.'
   },
   {
-    id: 'galgorm-castle',
-    name: 'Galgorm Castle',
+    id: 'shop-sainsburys-ballymena',
+    name: "Sainsbury's Ballymena",
     area: 'Ballymena',
-    lat: 54.8548,
-    lng: -6.3185,
-    xp: 150,
-    fact: 'A 17th-century Plantation castle set in wooded grounds along the River Maine.'
+    kind: 'shop',
+    lat: 54.86039,
+    lng: -6.26946,
+    xp: 85,
+    fact: 'Major local supermarket on the Larne Road Link beside the Showgrounds area.'
   },
   {
-    id: 'gracehill-village',
-    name: 'Gracehill Moravian Village',
-    area: 'Ahoghill',
-    lat: 54.8576,
-    lng: -6.3324,
-    xp: 180,
-    fact: 'A UNESCO World Heritage Moravian settlement founded in 1759.'
+    id: 'shop-tesco-ballymena',
+    name: 'Tesco Superstore',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.85637,
+    lng: -6.26120,
+    xp: 85,
+    fact: 'Large local supermarket on Crebilly Road serving Ballykeel & Harryville.'
   },
   {
-    id: 'broughshane-diamond',
-    name: 'Broughshane Village Green',
-    area: 'Broughshane',
-    lat: 54.8814,
-    lng: -6.2156,
-    xp: 140,
-    fact: 'Known as the Garden Village of Ulster for its famous floral displays.'
+    id: 'shop-lidl-ballymena',
+    name: 'Lidl Ballymena',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86229,
+    lng: -6.27198,
+    xp: 80,
+    fact: 'Supermarket right off Larne Road in central Ballymena.'
   },
   {
-    id: 'houstons-mill',
-    name: "Houston's Mill",
-    area: 'Broughshane',
-    lat: 54.8842,
-    lng: -6.2088,
-    xp: 150,
-    fact: 'Historic flax and corn mill beside the River Braid in Broughshane.'
+    id: 'ballymena-station',
+    name: 'Ballymena Train Station',
+    area: 'Ballymena',
+    lat: 54.86407,
+    lng: -6.28464,
+    xp: 100,
+    fact: 'Key Northern Ireland Railways hub along Galgorm Road linking Belfast & Derry.'
   },
   {
-    id: 'raceview-mill',
-    name: 'Raceview Mill',
-    area: 'Broughshane',
-    lat: 54.8895,
-    lng: -6.2165,
-    xp: 160,
-    fact: 'Restored historic woollen mill along Raceview Road.'
-  },
-  {
-    id: 'ahoghill-diamond',
-    name: 'Ahoghill Diamond',
-    area: 'Ahoghill',
-    lat: 54.8658,
-    lng: -6.3525,
-    xp: 140,
-    fact: 'The central crossroads of Ahoghill linking Ballymena, Randalstown and Cullybackey.'
-  },
-  {
-    id: 'slemish-mountain',
-    name: 'Slemish Mountain',
-    area: 'Broughshane',
-    lat: 54.8806,
-    lng: -6.1030,
-    xp: 220,
-    fact: 'An iconic volcanic plug towering over the Braid Valley where St. Patrick tended sheep.'
+    id: 'ballymena-academy',
+    name: 'Ballymena Academy Grounds',
+    area: 'Ballymena',
+    lat: 54.86492,
+    lng: -6.29336,
+    xp: 95,
+    fact: 'Historic school campus along Galgorm Road west of the station.'
   },
   {
     id: 'ballee-fields',
     name: 'Ballee Playing Fields',
     area: 'Ballymena',
-    lat: 54.8465,
-    lng: -6.2710,
+    lat: 54.84486,
+    lng: -6.27614,
     xp: 100,
     fact: 'Community sports hub serving the Ballee estate in southern Ballymena.'
   },
@@ -477,62 +473,119 @@ export const LOCAL_LANDMARKS = [
     id: 'ballykeel-hub',
     name: 'Ballykeel Green',
     area: 'Ballymena',
-    lat: 54.8495,
-    lng: -6.2565,
+    lat: 54.85950,
+    lng: -6.25746,
     xp: 100,
     fact: 'Heart of the Ballykeel estate on the south-eastern side of Ballymena.'
   },
   {
-    id: 'harryville-bridge',
-    name: 'Harryville Bridge',
+    id: 'galgorm-castle',
+    name: 'Galgorm Castle',
     area: 'Ballymena',
-    lat: 54.8595,
-    lng: -6.2738,
-    xp: 90,
-    fact: 'The historic Braid River crossing linking Ballymena town centre to Harryville.'
+    lat: 54.85183,
+    lng: -6.31085,
+    xp: 150,
+    fact: 'A 17th-century Plantation castle set in wooded grounds along the River Maine.'
   },
   {
-    id: 'galgorm-resort',
-    name: 'Galgorm Village & River Maine',
-    area: 'Ballymena',
-    lat: 54.8615,
-    lng: -6.3185,
-    xp: 130,
-    fact: 'Scenic riverside village just west of Ballymena known for its spa & thermal village.'
+    id: 'gracehill-village',
+    name: 'Gracehill Moravian Village',
+    area: 'Ahoghill',
+    lat: 54.85385,
+    lng: -6.32718,
+    xp: 180,
+    fact: 'A UNESCO World Heritage Moravian settlement founded in 1759.'
+  },
+  {
+    id: 'shop-spar-ahoghill',
+    name: 'SPAR Ahoghill',
+    area: 'Ahoghill',
+    kind: 'shop',
+    lat: 54.85210,
+    lng: -6.35629,
+    xp: 90,
+    fact: 'Ahoghill’s busy local shop & coffee stop on Galgorm Road.'
+  },
+  {
+    id: 'ahoghill-diamond',
+    name: 'Ahoghill Village',
+    area: 'Ahoghill',
+    lat: 54.85133,
+    lng: -6.36569,
+    xp: 140,
+    fact: 'The central crossroads of Ahoghill linking Ballymena, Randalstown and Cullybackey.'
+  },
+  {
+    id: 'broughshane-diamond',
+    name: 'Broughshane Village Green',
+    area: 'Broughshane',
+    lat: 54.89369,
+    lng: -6.20378,
+    xp: 140,
+    fact: 'Known as the Garden Village of Ulster for its famous floral displays.'
+  },
+  {
+    id: 'raceview-mill',
+    name: 'Raceview Heritage Road',
+    area: 'Broughshane',
+    lat: 54.89114,
+    lng: -6.21408,
+    xp: 140,
+    fact: 'Scenic approach beside historic Raceview Mill in Broughshane.'
+  },
+  {
+    id: 'slemish-mountain',
+    name: 'Slemish Mountain',
+    area: 'Broughshane',
+    lat: 54.88137,
+    lng: -6.09741,
+    xp: 220,
+    fact: 'An iconic volcanic plug towering over the Braid Valley where St. Patrick tended sheep.'
   },
   {
     id: 'cullybackey-green',
-    name: 'Cullybackey Village Green',
+    name: 'Cullybackey Village',
     area: 'Cullybackey',
-    lat: 54.8925,
-    lng: -6.3422,
+    lat: 54.88813,
+    lng: -6.34453,
     xp: 150,
     fact: 'Riverside village along the Maine with strong historical ties to US President Chester A. Arthur.'
   },
   {
-    id: 'arthur-cottage',
-    name: 'Arthur Cottage',
+    id: 'shop-eurospar-cullybackey',
+    name: 'EUROSPAR Cullybackey',
     area: 'Cullybackey',
-    lat: 54.9012,
-    lng: -6.3578,
-    xp: 180,
-    fact: 'Restored 18th-century ancestral home of the 21st US President, Chester A. Arthur.'
+    kind: 'shop',
+    lat: 54.88854,
+    lng: -6.35554,
+    xp: 90,
+    fact: 'Main village supermarket & barista stop on Cullybackey Road.'
   },
   {
     id: 'kells-connor',
-    name: 'Kells & Connor Crossroads',
+    name: 'Kells & Connor',
     area: 'Kells & Connor',
-    lat: 54.8038,
-    lng: -6.2248,
+    lat: 54.80842,
+    lng: -6.22044,
     xp: 160,
     fact: 'Twin villages south of Ballymena famous for the historic Kells Abbey site.'
   },
   {
+    id: 'shop-supervalu-portglenone',
+    name: 'Portglenone Village Shops',
+    area: 'Ahoghill',
+    kind: 'shop',
+    lat: 54.87339,
+    lng: -6.47515,
+    xp: 110,
+    fact: 'Village shopping hub along the scenic River Bann crossing.'
+  },
+  {
     id: 'glenarm-castle',
-    name: 'Glenarm Castle & Village',
+    name: 'Glenarm Castle',
     area: 'Glens & Coast',
-    lat: 54.9665,
-    lng: -5.9552,
+    lat: 54.96618,
+    lng: -5.95613,
     xp: 240,
     fact: 'One of the oldest continuously inhabited estates in Ireland, nestled on the Antrim Coast.'
   },
@@ -540,239 +593,28 @@ export const LOCAL_LANDMARKS = [
     id: 'carnlough-harbour',
     name: 'Carnlough Harbour',
     area: 'Glens & Coast',
-    lat: 54.9918,
-    lng: -5.9875,
+    lat: 54.99317,
+    lng: -5.98767,
     xp: 240,
     fact: 'Picturesque limestone harbour village along the Causeway Coastal Route.'
   },
   {
     id: 'ballymoney-clock',
-    name: 'Ballymoney Town Hall & Clock',
+    name: 'Ballymoney Town Hall & Museum',
     area: 'Ballymoney',
-    lat: 55.0705,
-    lng: -6.5078,
+    lat: 55.07163,
+    lng: -6.51827,
     xp: 200,
-    fact: 'Historic market town in North Antrim, home to motorbike racing legend Joey Dunlop.'
+    fact: 'Historic market town civic building in North Antrim, home to motorbike legend Joey Dunlop.'
   },
   {
     id: 'cloughmills-village',
     name: 'Cloughmills Village',
     area: 'North Antrim',
-    lat: 54.9718,
-    lng: -6.3325,
+    lat: 54.99876,
+    lng: -6.33099,
     xp: 160,
     fact: 'Gateway village connecting Mid-Antrim north toward Ballymoney and the Causeway Coast.'
-  },
-  // ── Real Local Shops & Shopping Hubs (tap beacons for sparing Supply Drops!) ──
-  {
-    id: 'shop-fairhill-centre',
-    name: 'Fairhill Shopping Centre',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86939,
-    lng: -6.27380,
-    xp: 90,
-    fact: 'Ballymena’s major indoor shopping hub off Thomas Street, William Street & Broughshane Street.'
-  },
-  {
-    id: 'shop-tower-centre',
-    name: 'Tower Centre',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86529,
-    lng: -6.28022,
-    xp: 90,
-    fact: 'Long-running indoor shopping centre right along Wellington Street in town centre.'
-  },
-  {
-    id: 'shop-midtown-makers',
-    name: 'Midtown Makers',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86320,
-    lng: -6.27600,
-    xp: 85,
-    fact: '51–53 Church Street — home to 50+ local Northern Ireland makers, crafts & visitor info.'
-  },
-  {
-    id: 'shop-variety-market',
-    name: 'Ballymena Variety Market',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86750,
-    lng: -6.28000,
-    xp: 85,
-    fact: 'Ballymena’s lively Saturday market off Ballymoney Road with fresh produce & baking.'
-  },
-  {
-    id: 'shop-robin-adair',
-    name: 'Robin Adair Jewellers',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86280,
-    lng: -6.27560,
-    xp: 80,
-    fact: 'Independent Church Street jeweller and watchmaker serving Ballymena.'
-  },
-  {
-    id: 'shop-moore-electrics',
-    name: 'Moore Electrics',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86560,
-    lng: -6.27840,
-    xp: 80,
-    fact: 'Family-style local electrical & appliance shop right on Ballymoney Street.'
-  },
-  {
-    id: 'shop-country-furnishings',
-    name: 'Country Furnishings',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86480,
-    lng: -6.27180,
-    xp: 80,
-    fact: 'Homeware and furniture store along Broughshane Street.'
-  },
-  {
-    id: 'shop-brendans-harryville',
-    name: "Brendan's Store Harryville",
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.85860,
-    lng: -6.27460,
-    xp: 80,
-    fact: 'Well-known local furniture & home store in the heart of Harryville.'
-  },
-  {
-    id: 'shop-lidl-ballymena',
-    name: 'Lidl Castle Demesne',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86690,
-    lng: -6.28620,
-    xp: 80,
-    fact: 'Supermarket along Castle Demesne Link near People’s Park.'
-  },
-  {
-    id: 'shop-dunclug-centre',
-    name: 'Dunclug Shopping Centre',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.87940,
-    lng: -6.27150,
-    xp: 85,
-    fact: 'Neighbourhood shops serving Dunclug & northern Ballymena along Doury Road.'
-  },
-  {
-    id: 'shop-eurospar-doury',
-    name: 'EUROSPAR Doury Road',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.87460,
-    lng: -6.27120,
-    xp: 80,
-    fact: 'Popular local supermarket & coffee stop on Doury Road.'
-  },
-  {
-    id: 'shop-spar-rosses',
-    name: 'SPAR The Rosses',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.85480,
-    lng: -6.29250,
-    xp: 80,
-    fact: 'Retail park local store on Tullygarley Road serving western Ballymena.'
-  },
-  {
-    id: 'shop-spar-galgorm',
-    name: 'SPAR Galgorm',
-    area: 'Ballymena',
-    kind: 'shop',
-    lat: 54.86120,
-    lng: -6.31680,
-    xp: 85,
-    fact: 'Handy village convenience store on Fenaghy Road in Galgorm.'
-  },
-  {
-    id: 'shop-spar-ahoghill',
-    name: 'SPAR Ahoghill',
-    area: 'Ahoghill',
-    kind: 'shop',
-    lat: 54.86550,
-    lng: -6.34850,
-    xp: 90,
-    fact: '301 Galgorm Road — Ahoghill’s busy local shop, barista bar & post office stop.'
-  },
-  {
-    id: 'shop-spar-broughshane',
-    name: 'SPAR Broughshane',
-    area: 'Broughshane',
-    kind: 'shop',
-    lat: 54.88190,
-    lng: -6.21450,
-    xp: 90,
-    fact: 'Village grocery store right in the centre of Broughshane.'
-  },
-  {
-    id: 'shop-merchant-broughshane',
-    name: 'Merchant Fish & Chips',
-    area: 'Broughshane',
-    kind: 'shop',
-    lat: 54.88250,
-    lng: -6.21300,
-    xp: 90,
-    fact: '82 Main Street — favourite local chippy on Broughshane’s award-winning Main Street.'
-  },
-  {
-    id: 'shop-nigel-allison-gallery',
-    name: 'Nigel Allison Art Gallery',
-    area: 'Broughshane',
-    kind: 'shop',
-    lat: 54.88060,
-    lng: -6.21720,
-    xp: 95,
-    fact: '5 Main Street — independent gallery showcasing County Antrim landscapes.'
-  },
-  {
-    id: 'shop-maine-bakeries',
-    name: 'Maine Bakeries',
-    area: 'Cullybackey',
-    kind: 'shop',
-    lat: 54.89290,
-    lng: -6.34260,
-    xp: 90,
-    fact: '77 Main Street — beloved traditional bakery serving Cullybackey.'
-  },
-  {
-    id: 'shop-hub-cullybackey',
-    name: 'The Hub Gift Shop',
-    area: 'Cullybackey',
-    kind: 'shop',
-    lat: 54.89190,
-    lng: -6.34140,
-    xp: 90,
-    fact: 'Community craft & gift shop supporting Bann Maine West on Main Street.'
-  },
-  {
-    id: 'shop-moby-chip',
-    name: 'The Moby Chip',
-    area: 'Cullybackey',
-    kind: 'shop',
-    lat: 54.89310,
-    lng: -6.34320,
-    xp: 85,
-    fact: '80 Main Street — popular fish & chip shop in Cullybackey village.'
-  },
-  {
-    id: 'shop-supervalu-portglenone',
-    name: 'SuperValu Portglenone',
-    area: 'Ahoghill',
-    kind: 'shop',
-    lat: 54.87120,
-    lng: -6.46950,
-    xp: 110,
-    fact: 'Main Street supermarket along the scenic River Bann crossing.'
   }
 ];
 
