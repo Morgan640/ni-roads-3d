@@ -1,0 +1,25 @@
+{
+  "name": "Ballymena Roads — Broughshane & Ahoghill",
+  "short_name": "Ballymena Roads",
+  "description": "Explore every road in Ballymena, Broughshane and Ahoghill with a Fog of War map, red travelled road highlights (90% completion with pavement wiggle room), moving explorer character, audio chimes, compass, live weather overlay, achievements, and upside-down battery saver.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e1116",
+  "theme_color": "#14181f",
+  "icons": [
+    {
+      "src": "./assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
