@@ -193,8 +193,8 @@ function updateMapTilt(instant = false) {
   }
 
   const btn = $('tilt-toggle-btn');
+  const is3d = enabled && factor > 0.05;
   if (btn) {
-    const is3d = enabled && factor > 0.05;
     btn.textContent = is3d ? '3D' : '2D';
     btn.classList.toggle('active', enabled);
     btn.classList.toggle('is-3d', is3d);
@@ -203,6 +203,12 @@ function updateMapTilt(instant = false) {
       : is3d
         ? '3D view (zoom out for 2D) — tap to lock 2D'
         : '2D view (zoom in for 3D) — tap to lock 2D';
+  }
+
+  if (is3d && !state.used3dMode && typeof checkAchievements === 'function') {
+    state.used3dMode = true;
+    checkAchievements();
+    saveState(state);
   }
 }
 
@@ -217,7 +223,7 @@ function initMap() {
   map = L.map('map', {
     center: AREA_CENTER,
     zoom: 14,
-    minZoom: 11,
+    minZoom: 9,
     maxZoom: 19,
     zoomControl: false,
     preferCanvas: true
@@ -464,23 +470,80 @@ function markCharacterMoving() {
   }, 1600);
 }
 
-// ── Load ALL Real OSM Roads for Ballymena, Broughshane & Ahoghill ────────────
+// ── Hydrate & Load ALL Real County Antrim / Priority Roads ───────────────────
+function hydrateRoads(list) {
+  return list.map((road) => {
+    const segments = road.segments && road.segments.length ? road.segments : [road.coords || []];
+    const coords = road.coords && road.coords.length
+      ? road.coords
+      : segments.reduce((best, seg) => (seg.length > best.length ? seg : best), segments[0]);
+    let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+    for (const seg of segments) {
+      for (const pt of seg) {
+        if (pt[0] < minLat) minLat = pt[0];
+        if (pt[0] > maxLat) maxLat = pt[0];
+        if (pt[1] < minLng) minLng = pt[1];
+        if (pt[1] > maxLng) maxLng = pt[1];
+      }
+    }
+    return {
+      ...road,
+      segments,
+      coords,
+      bbox: Number.isFinite(minLat) ? [minLat, maxLat, minLng, maxLng] : null
+    };
+  });
+}
+
+function applyLoadedRoads(rawRoads, label, announce = false) {
+  ROADS = hydrateRoads(rawRoads);
+  roadSourceLabel = label;
+  rebuildSampleCache();
+  ensureDailyChallenge(state, ROADS);
+  renderRoads();
+  syncFogData();
+  updateHudStats();
+  refreshDrawerIfOpen();
+  if (announce) {
+    showToast({
+      type: 'achievement',
+      icon: '🗺',
+      kicker: 'Full Map Loaded',
+      title: `${ROADS.length} real streets loaded`,
+      meta: 'Ballymena · Ahoghill · Broughshane + Antrim'
+    });
+  }
+  if (!simActive) {
+    $('active-road-name').textContent = `Ready — ${ROADS.length} streets across Ballymena & Antrim`;
+  }
+}
+
 async function loadLocalRoadsNetwork(forceRefresh = false) {
-  const cached = !forceRefresh ? loadCachedRoads() : null;
-  if (cached && cached.roads && cached.roads.length >= 40) {
-    ROADS = cached.roads;
-    roadSourceLabel = `OpenStreetMap (${ROADS.length} roads)`;
-    rebuildSampleCache();
-    ensureDailyChallenge(state, ROADS);
-    renderRoads();
-    syncFogData();
-    updateHudStats();
-    refreshDrawerIfOpen();
-    if (isCacheFresh(cached)) return;
+  if (!forceRefresh) {
+    // 1. Try instant bundled County Antrim OSM dataset (1,369+ real roads, offline-ready!)
+    try {
+      const res = await fetch('./js/data/antrim-roads.json');
+      if (res.ok) {
+        const bundled = await res.json();
+        if (Array.isArray(bundled) && bundled.length >= 200) {
+          applyLoadedRoads(bundled, `Bundled OSM (${bundled.length} roads)`, false);
+          return;
+        }
+      }
+    } catch (err) {
+      console.warn('Could not load bundled antrim-roads.json:', err);
+    }
+
+    // 2. Fallback to localStorage cache if bundled file failed
+    const cached = loadCachedRoads();
+    if (cached && cached.roads && cached.roads.length >= 40) {
+      applyLoadedRoads(cached.roads, `OpenStreetMap (${cached.roads.length} roads)`, false);
+      if (isCacheFresh(cached)) return;
+    }
   }
 
   if (!simActive && sensors?.watchId === null) {
-    $('active-road-name').textContent = 'Loading all Ballymena, Broughshane & Ahoghill roads…';
+    $('active-road-name').textContent = 'Refreshing real streets from OpenStreetMap…';
   }
 
   const fetched = await fetchAllLocalRoads((msg) => {
@@ -490,29 +553,10 @@ async function loadLocalRoadsNetwork(forceRefresh = false) {
   });
 
   if (fetched && fetched.length >= 40) {
-    ROADS = fetched;
-    roadSourceLabel = `OpenStreetMap (${ROADS.length} roads)`;
-    rebuildSampleCache();
-    ensureDailyChallenge(state, ROADS);
-    renderRoads();
-    syncFogData();
-    updateHudStats();
-    refreshDrawerIfOpen();
-    showToast({
-      type: 'achievement',
-      icon: '🗺',
-      kicker: 'Full Map Loaded',
-      title: `${ROADS.length} real streets loaded`,
-      meta: 'Ballymena · Broughshane · Ahoghill'
-    });
-    if (!simActive) {
-      $('active-road-name').textContent = `Ready — ${ROADS.length} streets tracked across all 3 towns`;
-    }
-  } else if (!cached) {
+    applyLoadedRoads(fetched, `OpenStreetMap (${fetched.length} roads)`, true);
+  } else if (ROADS.length <= 40 && !simActive) {
     roadSourceLabel = `Starter pack (${ROADS.length} roads — offline)`;
-    if (!simActive) {
-      $('active-road-name').textContent = 'Tap Demo Drive or enable GPS to start walking';
-    }
+    $('active-road-name').textContent = 'Tap Demo Drive or enable GPS to start walking';
   }
 }
 
@@ -679,6 +723,7 @@ function completeRoad(road, celebrationCoords = null) {
 
   if (state.dailyChallengeRoadId === road.id && !state.dailyChallengeDone) {
     state.dailyChallengeDone = true;
+    state.dailyChallengesCount = (state.dailyChallengesCount || 0) + 1;
     bonusXp += 100;
   }
 
@@ -686,6 +731,12 @@ function completeRoad(road, celebrationCoords = null) {
   updateStreak(state);
 
   if (weather.isRaining()) state.rainRoadCompleted = true;
+  if (weather.activeCondition === 'heavy_rain' || weather.activeCondition === 'thunder') {
+    state.stormRoadCompleted = true;
+  }
+  const hour = new Date().getHours();
+  if (hour >= 20 || hour < 6) state.nightRoadCompleted = true;
+  if (hour >= 5 && hour < 9) state.earlyBirdRoadCompleted = true;
 
   // Reveal all points along the completed road
   const samples = roadSamples.get(road.id) || road.coords;
@@ -738,10 +789,17 @@ function processPositionMatch(lat, lng, speedKmh = 0, explicitRoadId = null) {
     if (state.completedRoads.includes(road.id)) continue;
     if (explicitRoadId && road.id !== explicitRoadId) continue;
 
-    // Fast bounding-box pre-filter (~55m pad around road's primary coords for snappy performance on 600+ roads)
-    const first = road.coords[0];
-    if (!explicitRoadId && distanceKm([lat, lng], first) > Math.max(road.lengthKm + 0.3, 0.5)) {
-      continue;
+    // Fast bounding-box pre-filter (~150m pad) for instant matching across 1,369+ roads
+    if (!explicitRoadId && road.bbox) {
+      const [minLat, maxLat, minLng, maxLng] = road.bbox;
+      const pad = 0.0018;
+      if (lat < minLat - pad || lat > maxLat + pad || lng < minLng - pad || lng > maxLng + pad) {
+        continue;
+      }
+    } else if (!explicitRoadId && road.coords?.[0]) {
+      if (distanceKm([lat, lng], road.coords[0]) > Math.max(road.lengthKm + 0.3, 0.5)) {
+        continue;
+      }
     }
 
     const samples = roadSamples.get(road.id) || road.coords;
@@ -810,7 +868,16 @@ function getCompletedAreasCount() {
   return set.size;
 }
 
+function getCompletedRoadsList() {
+  const doneSet = new Set(state.completedRoads);
+  return ROADS.filter((r) => doneSet.has(r.id));
+}
+
 function getAchievementProgress(ach) {
+  if (ach.metric.startsWith('area:')) {
+    const targetArea = ach.metric.slice(5);
+    return getCompletedRoadsList().filter((r) => r.area === targetArea).length;
+  }
   switch (ach.metric) {
     case 'roads':
       return state.completedRoads.length;
@@ -818,12 +885,36 @@ function getAchievementProgress(ach) {
       return ROADS.length ? Math.round((state.completedRoads.length / ROADS.length) * 100) : 0;
     case 'areas':
       return getCompletedAreasCount();
+    case 'priorityAreas': {
+      const doneAreas = new Set(getCompletedRoadsList().map((r) => r.area));
+      return ['Ballymena', 'Ahoghill', 'Broughshane'].filter((a) => doneAreas.has(a)).length;
+    }
+    case 'residential':
+      return getCompletedRoadsList().filter((r) => r.category === 'residential').length;
+    case 'backroads':
+      return getCompletedRoadsList().filter((r) => r.category === 'unclassified' || r.category === 'service').length;
+    case 'mainRoads':
+      return getCompletedRoadsList().filter((r) => ['motorway', 'trunk', 'primary', 'secondary'].includes(r.category)).length;
+    case 'pedestrian':
+      return getCompletedRoadsList().filter((r) => r.category === 'pedestrian').length;
     case 'distanceKm':
       return Math.floor(state.totalDistanceKm);
     case 'landmarks':
       return state.discoveredLandmarks.length;
+    case 'dailyDone':
+      return (state.dailyChallengesCount || 0) + (state.dailyChallengeDone && !(state.dailyChallengesCount) ? 1 : 0);
+    case 'streak':
+      return state.streakDays || 0;
     case 'rainRoad':
       return state.rainRoadCompleted ? 1 : 0;
+    case 'stormRoad':
+      return state.stormRoadCompleted ? 1 : 0;
+    case 'nightRoad':
+      return state.nightRoadCompleted ? 1 : 0;
+    case 'earlyRoad':
+      return state.earlyBirdRoadCompleted ? 1 : 0;
+    case 'used3d':
+      return state.used3dMode ? 1 : 0;
     case 'batterySaverUsed':
       return state.batterySaverUsed ? 1 : 0;
     default:
@@ -1140,7 +1231,16 @@ function renderStatsTab(body) {
       ${state.dailyChallengeDone ? '' : `<button class="mini-btn accent" id="drive-daily-btn" type="button">Go</button>`}
     </div>` : ''}
 
-    <div class="section-heading">Towns Progress · ${roadSourceLabel}</div>
+    <div class="challenge-card" style="margin-top:8px;">
+      <div>
+        <div class="challenge-kicker">🎲 Road Roulette · Fun Pick</div>
+        <div class="challenge-name">Random Unexplored Street</div>
+        <div class="challenge-sub">Spin for a surprise road in Ballymena, Ahoghill or Broughshane</div>
+      </div>
+      <button class="mini-btn accent" id="roulette-btn" type="button">Spin</button>
+    </div>
+
+    <div class="section-heading">Areas Progress · ${roadSourceLabel}</div>
     <div class="county-list">${areaRows}</div>
   `;
 
@@ -1149,6 +1249,29 @@ function renderStatsTab(body) {
     driveDailyBtn.onclick = () => {
       closeDrawer();
       startDemoDrive([challengeRoad]);
+    };
+  }
+
+  const rouletteBtn = body.querySelector('#roulette-btn');
+  if (rouletteBtn) {
+    rouletteBtn.onclick = () => {
+      const doneSet = new Set(state.completedRoads);
+      const priorityPool = ROADS.filter((r) => !doneSet.has(r.id) && ['Ballymena', 'Ahoghill', 'Broughshane'].includes(r.area));
+      const pool = priorityPool.length ? priorityPool : ROADS.filter((r) => !doneSet.has(r.id));
+      if (!pool.length) return;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      followPlayer = false;
+      $('recenter-btn').classList.remove('active');
+      closeDrawer();
+      map.fitBounds(L.latLngBounds(pick.coords), { padding: [110, 110], maxZoom: 17 });
+      roadLayers.get(pick.id)?.openPopup();
+      showToast({
+        type: 'landmark',
+        icon: '🎲',
+        kicker: `Road Roulette · ${pick.area}`,
+        title: pick.name,
+        meta: `${formatDist(pick.lengthKm)} · Tap Simulate Travel or walk it!`
+      });
     };
   }
 }

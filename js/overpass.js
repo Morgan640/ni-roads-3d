@@ -7,7 +7,7 @@
 
 import { classifyArea } from './data/ni-roads.js';
 
-const ROADS_CACHE_KEY = 'ballymena_osm_roads_v2';
+const ROADS_CACHE_KEY = 'ballymena_osm_roads_v3';
 const CACHE_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
 
 const OVERPASS_ENDPOINTS = [
@@ -17,8 +17,8 @@ const OVERPASS_ENDPOINTS = [
 ];
 
 // Wide bbox covering ALL Ballymena estates (Ballee, Ballykeel, Dunclug, Harryville, Galgorm),
-// Broughshane & outskirts, and Ahoghill & outskirts (Gracehill, Cullybackey edge)
-const BBOX = '54.8250,-6.4050,54.9080,-6.1650';
+// Ahoghill & Gracehill, Broughshane & outskirts, Cullybackey, and Kells & Connor
+const BBOX = '54.7850,-6.4600,54.9350,-6.1100';
 
 function haversineKm(a, b) {
   const R = 6371;

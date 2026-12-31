@@ -13,14 +13,39 @@ export const AREA_BOUNDS = [
   [54.8960, -6.1820]  // NE corner (past Broughshane)
 ];
 
-// Area classification longitude boundaries
+// Area classification prioritizing Ballymena, Ahoghill & Broughshane
 export function classifyArea(lat, lng) {
-  if (lng <= -6.322) return 'Ahoghill';
-  if (lng >= -6.228) return 'Broughshane';
-  return 'Ballymena';
+  if (lat >= 54.825 && lat <= 54.908) {
+    if (lng >= -6.405 && lng <= -6.322) return 'Ahoghill';
+    if (lng >= -6.228 && lng <= -6.140) return 'Broughshane';
+    if (lng > -6.322 && lng < -6.228) return 'Ballymena';
+  }
+  if (lat > 54.908 && lng <= -6.220) {
+    if (lat >= 55.025) return 'Ballymoney';
+    if (lng <= -6.355 && lat < 54.950) return 'Cullybackey';
+    return 'North Antrim';
+  }
+  if (lat >= 54.880 && lat <= 54.935 && lng >= -6.400 && lng <= -6.300) {
+    return 'Cullybackey';
+  }
+  if (lat < 54.825 && lng >= -6.360 && lng <= -6.160) {
+    return 'Kells & Connor';
+  }
+  if (lng >= -6.140) return 'Glens & Coast';
+  return 'County Antrim';
 }
 
-export const AREAS = ['Ballymena', 'Broughshane', 'Ahoghill'];
+export const AREAS = [
+  'Ballymena',
+  'Ahoghill',
+  'Broughshane',
+  'Cullybackey',
+  'Kells & Connor',
+  'Glens & Coast',
+  'Ballymoney',
+  'North Antrim',
+  'County Antrim'
+];
 
 export const ROAD_CATEGORIES = {
   motorway: { label: 'Motorway', xp: 200, weight: 5.5 },
@@ -429,24 +454,164 @@ export const LOCAL_LANDMARKS = [
     lng: -6.3525,
     xp: 140,
     fact: 'The central crossroads of Ahoghill linking Ballymena, Randalstown and Cullybackey.'
+  },
+  {
+    id: 'slemish-mountain',
+    name: 'Slemish Mountain',
+    area: 'Broughshane',
+    lat: 54.8806,
+    lng: -6.1030,
+    xp: 220,
+    fact: 'An iconic volcanic plug towering over the Braid Valley where St. Patrick tended sheep.'
+  },
+  {
+    id: 'ballee-fields',
+    name: 'Ballee Playing Fields',
+    area: 'Ballymena',
+    lat: 54.8465,
+    lng: -6.2710,
+    xp: 100,
+    fact: 'Community sports hub serving the Ballee estate in southern Ballymena.'
+  },
+  {
+    id: 'ballykeel-hub',
+    name: 'Ballykeel Green',
+    area: 'Ballymena',
+    lat: 54.8495,
+    lng: -6.2565,
+    xp: 100,
+    fact: 'Heart of the Ballykeel estate on the south-eastern side of Ballymena.'
+  },
+  {
+    id: 'harryville-bridge',
+    name: 'Harryville Bridge',
+    area: 'Ballymena',
+    lat: 54.8595,
+    lng: -6.2738,
+    xp: 90,
+    fact: 'The historic Braid River crossing linking Ballymena town centre to Harryville.'
+  },
+  {
+    id: 'galgorm-resort',
+    name: 'Galgorm Village & River Maine',
+    area: 'Ballymena',
+    lat: 54.8615,
+    lng: -6.3185,
+    xp: 130,
+    fact: 'Scenic riverside village just west of Ballymena known for its spa & thermal village.'
+  },
+  {
+    id: 'cullybackey-green',
+    name: 'Cullybackey Village Green',
+    area: 'Cullybackey',
+    lat: 54.8925,
+    lng: -6.3422,
+    xp: 150,
+    fact: 'Riverside village along the Maine with strong historical ties to US President Chester A. Arthur.'
+  },
+  {
+    id: 'arthur-cottage',
+    name: 'Arthur Cottage',
+    area: 'Cullybackey',
+    lat: 54.9012,
+    lng: -6.3578,
+    xp: 180,
+    fact: 'Restored 18th-century ancestral home of the 21st US President, Chester A. Arthur.'
+  },
+  {
+    id: 'kells-connor',
+    name: 'Kells & Connor Crossroads',
+    area: 'Kells & Connor',
+    lat: 54.8038,
+    lng: -6.2248,
+    xp: 160,
+    fact: 'Twin villages south of Ballymena famous for the historic Kells Abbey site.'
+  },
+  {
+    id: 'glenarm-castle',
+    name: 'Glenarm Castle & Village',
+    area: 'Glens & Coast',
+    lat: 54.9665,
+    lng: -5.9552,
+    xp: 240,
+    fact: 'One of the oldest continuously inhabited estates in Ireland, nestled on the Antrim Coast.'
+  },
+  {
+    id: 'carnlough-harbour',
+    name: 'Carnlough Harbour',
+    area: 'Glens & Coast',
+    lat: 54.9918,
+    lng: -5.9875,
+    xp: 240,
+    fact: 'Picturesque limestone harbour village along the Causeway Coastal Route.'
+  },
+  {
+    id: 'ballymoney-clock',
+    name: 'Ballymoney Town Hall & Clock',
+    area: 'Ballymoney',
+    lat: 55.0705,
+    lng: -6.5078,
+    xp: 200,
+    fact: 'Historic market town in North Antrim, home to motorbike racing legend Joey Dunlop.'
+  },
+  {
+    id: 'cloughmills-village',
+    name: 'Cloughmills Village',
+    area: 'North Antrim',
+    lat: 54.9718,
+    lng: -6.3325,
+    xp: 160,
+    fact: 'Gateway village connecting Mid-Antrim north toward Ballymoney and the Causeway Coast.'
   }
 ];
 
 export const ACHIEVEMENTS = [
+  // Road Milestones
   { id: 'first-road', title: 'First Street Cleared', desc: 'Complete your first road (90%+ travelled).', target: 1, metric: 'roads', xp: 80 },
-  { id: 'five-roads', title: 'Local Walker', desc: 'Complete 5 streets across the area.', target: 5, metric: 'roads', xp: 150 },
+  { id: 'five-roads', title: 'Local Walker', desc: 'Complete 5 streets across the map.', target: 5, metric: 'roads', xp: 150 },
   { id: 'fifteen-roads', title: 'Town Explorer', desc: 'Complete 15 roads.', target: 15, metric: 'roads', xp: 300 },
-  { id: 'fifty-roads', title: 'Street Sweep', desc: 'Complete 50 roads in Ballymena, Broughshane or Ahoghill.', target: 50, metric: 'roads', xp: 600 },
+  { id: 'fifty-roads', title: 'Street Sweep', desc: 'Complete 50 roads across County Antrim.', target: 50, metric: 'roads', xp: 600 },
   { id: 'hundred-roads', title: 'Century Club', desc: 'Complete 100 roads!', target: 100, metric: 'roads', xp: 1200 },
-  { id: 'halfway', title: 'Halfway There', desc: 'Complete 50% of all loaded streets.', target: 50, metric: 'pct', xp: 1000 },
-  { id: 'all-roads', title: 'Legend of Ballymena', desc: 'Travel every single road across Ballymena, Broughshane & Ahoghill!', target: 100, metric: 'pct', xp: 2500 },
-  { id: 'all-three-areas', title: 'Tri-Town Tour', desc: 'Complete at least one road in Ballymena, Broughshane & Ahoghill.', target: 3, metric: 'areas', xp: 350 },
+  { id: 'roads-250', title: 'Quarter-Thousand', desc: 'Complete 250 roads!', target: 250, metric: 'roads', xp: 2000 },
+  { id: 'roads-500', title: 'Road Warrior 500', desc: 'Complete 500 roads across the map!', target: 500, metric: 'roads', xp: 3500 },
+  { id: 'roads-1000', title: 'Antrim Thousand', desc: 'Complete 1,000 real County Antrim roads!', target: 1000, metric: 'roads', xp: 6000 },
+  { id: 'halfway', title: 'Halfway There', desc: 'Complete 50% of all loaded streets.', target: 50, metric: 'pct', xp: 2500 },
+  { id: 'all-roads', title: 'Legend of Antrim', desc: 'Travel every single loaded road in the app!', target: 100, metric: 'pct', xp: 10000 },
+
+  // Priority Town Mastery (Ballymena, Ahoghill, Broughshane)
+  { id: 'ballymena-25', title: 'Ballymena Regular', desc: 'Complete 25 streets in Ballymena.', target: 25, metric: 'area:Ballymena', xp: 350 },
+  { id: 'ballymena-100', title: 'Ballymena Estate Boss', desc: 'Complete 100 streets & estates in Ballymena.', target: 100, metric: 'area:Ballymena', xp: 1200 },
+  { id: 'ahoghill-15', title: 'Ahoghill Explorer', desc: 'Complete 15 streets in Ahoghill & Gracehill.', target: 15, metric: 'area:Ahoghill', xp: 300 },
+  { id: 'broughshane-15', title: 'Broughshane Gardener', desc: 'Complete 15 streets in Broughshane.', target: 15, metric: 'area:Broughshane', xp: 300 },
+  { id: 'all-three-areas', title: 'Tri-Town Tour', desc: 'Complete at least one road in Ballymena, Ahoghill & Broughshane.', target: 3, metric: 'priorityAreas', xp: 400 },
+  { id: 'areas-5', title: 'Mid-Antrim Wanderer', desc: 'Complete roads in 5 different areas.', target: 5, metric: 'areas', xp: 550 },
+  { id: 'areas-7', title: 'County Antrim Grand Tour', desc: 'Complete roads in 7 different County Antrim areas.', target: 7, metric: 'areas', xp: 900 },
+
+  // Road Type Challenges
+  { id: 'estates-25', title: 'Estate Sweeper', desc: 'Complete 25 residential housing estate streets.', target: 25, metric: 'residential', xp: 400 },
+  { id: 'backroads-15', title: 'Backroad Rebel', desc: 'Complete 15 unclassified lanes & service roads.', target: 15, metric: 'backroads', xp: 350 },
+  { id: 'mainroads-10', title: 'Main Road Monarch', desc: 'Complete 10 primary, secondary or trunk roads.', target: 10, metric: 'mainRoads', xp: 350 },
+  { id: 'walkways-3', title: 'Pedestrian Pioneer', desc: 'Complete 3 walkways or living streets.', target: 3, metric: 'pedestrian', xp: 200 },
+
+  // Distance Milestones
   { id: 'dist-5', title: 'First 5 km', desc: 'Log 5 km on foot or by car.', target: 5, metric: 'distanceKm', xp: 120 },
   { id: 'dist-25', title: '25 km Strider', desc: 'Log 25 km exploring local roads.', target: 25, metric: 'distanceKm', xp: 350 },
   { id: 'dist-100', title: '100 km Explorer', desc: 'Log 100 km exploring.', target: 100, metric: 'distanceKm', xp: 800 },
-  { id: 'lm-3', title: 'Local Historian', desc: 'Reveal 3 local landmarks through the fog.', target: 3, metric: 'landmarks', xp: 200 },
-  { id: 'lm-all', title: 'Every Landmark Found', desc: 'Discover all 10 landmarks across the three towns.', target: LOCAL_LANDMARKS.length, metric: 'landmarks', xp: 750 },
+  { id: 'dist-250', title: '250 km Roadtrip', desc: 'Log 250 km across County Antrim!', target: 250, metric: 'distanceKm', xp: 1600 },
+
+  // Landmarks
+  { id: 'lm-3', title: 'Local Historian', desc: 'Reveal 3 landmarks through the fog.', target: 3, metric: 'landmarks', xp: 200 },
+  { id: 'lm-10', title: 'Heritage Hunter', desc: 'Reveal 10 landmarks across Antrim.', target: 10, metric: 'landmarks', xp: 600 },
+  { id: 'lm-all', title: 'Every Landmark Found', desc: 'Discover all landmarks across Ballymena & Antrim.', target: 22, metric: 'landmarks', xp: 1500 },
+
+  // Fun Challenges, Weather, Time & Features
+  { id: 'daily-1', title: 'Daily Challenger', desc: 'Complete a Daily Street Challenge.', target: 1, metric: 'dailyDone', xp: 200 },
+  { id: 'streak-3', title: '3-Day Streak', desc: 'Complete roads on 3 consecutive days.', target: 3, metric: 'streak', xp: 300 },
   { id: 'rain-walker', title: 'True Ulster Weather', desc: 'Complete a road while rain is falling on screen.', target: 1, metric: 'rainRoad', xp: 180 },
+  { id: 'storm-chaser', title: 'Storm Chaser', desc: 'Complete a road in heavy rain or thunderstorm weather.', target: 1, metric: 'stormRoad', xp: 280 },
+  { id: 'night-owl', title: 'Night Owl', desc: 'Complete a road after 8 PM or before 6 AM.', target: 1, metric: 'nightRoad', xp: 220 },
+  { id: 'early-bird', title: 'Early Bird', desc: 'Complete a road between 5 AM and 9 AM.', target: 1, metric: 'earlyRoad', xp: 220 },
+  { id: 'used-3d', title: '3D Navigator', desc: 'Zoom in to explore the streets in 3D view.', target: 1, metric: 'used3d', xp: 75 },
   { id: 'saver-used', title: 'Pocket Explorer', desc: 'Use the upside-down OLED battery saver mode.', target: 1, metric: 'batterySaverUsed', xp: 50 }
 ];
 
@@ -457,6 +622,13 @@ export const DEMO_ROUTES = [
     desc: 'Ballymoney Street, Church Street, Bridge Street & Wellington Street',
     area: 'Ballymena',
     keywords: ['Ballymoney Street', 'Church Street', 'Bridge Street', 'Wellington Street']
+  },
+  {
+    id: 'ballee-ballykeel',
+    name: 'Ballee & Ballykeel Estate Sweep',
+    desc: 'Explore residential estates in south Ballymena',
+    area: 'Ballymena',
+    keywords: ['Ballee Road West', 'Ballykeel Road', 'Wakehurst Road', 'Queen Street']
   },
   {
     id: 'broughshane-village',
@@ -473,19 +645,44 @@ export const DEMO_ROUTES = [
     keywords: ['Church Street', 'Main Street', 'Glebe Road']
   },
   {
+    id: 'galgorm-gracehill',
+    name: 'Galgorm & Gracehill Heritage Run',
+    desc: 'Galgorm Road into historic UNESCO Gracehill village',
+    area: 'Ballymena',
+    keywords: ['Galgorm Road', 'High Street', 'Thomas Street']
+  },
+  {
     id: 'broughshane-corridor',
     name: 'Ballymena → Broughshane Run',
     desc: 'Broughshane Street along Broughshane Road into the village',
     area: 'Ballymena',
     keywords: ['Broughshane Street', 'Broughshane Road']
+  },
+  {
+    id: 'cullybackey-run',
+    name: 'Cullybackey & River Maine Run',
+    desc: 'Quick village tour through Cullybackey',
+    area: 'Cullybackey',
+    keywords: ['Main Street', 'Kilmakevit Road', 'Tobbermore Road', 'Ballymena Road']
+  },
+  {
+    id: 'kells-connor-loop',
+    name: 'Kells & Connor Country Loop',
+    desc: 'Rural run through Kells and Connor south of Ballymena',
+    area: 'Kells & Connor',
+    keywords: ['Main Street', 'Kells Road', 'Connor Road', 'Glenburn Road']
   }
 ];
 
 export const RANKS = [
   { name: 'Pavement Rookie', minXp: 0 },
-  { name: 'Braid Stroller', minXp: 200 },
-  { name: 'Estate Scout', minXp: 550 },
-  { name: 'Village Pathfinder', minXp: 1100 },
-  { name: 'Mid-Antrim Explorer', minXp: 2000 },
-  { name: 'Ballymena Legend', minXp: 3500 }
+  { name: 'Braid Stroller', minXp: 250 },
+  { name: 'Estate Scout', minXp: 650 },
+  { name: 'Village Pathfinder', minXp: 1300 },
+  { name: 'Tri-Town Regular', minXp: 2400 },
+  { name: 'Mid-Antrim Explorer', minXp: 4000 },
+  { name: 'Glens Voyager', minXp: 6500 },
+  { name: 'Antrim Trailblazer', minXp: 10000 },
+  { name: 'Ballymena Legend', minXp: 16000 },
+  { name: 'County Antrim Sovereign', minXp: 25000 }
 ];
