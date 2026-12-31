@@ -69,13 +69,14 @@ html, body {
 
 #map-tilt-layer {
   position: absolute;
-  top: -26%;
-  bottom: -26%;
-  left: -20%;
-  right: -20%;
-  transform-origin: 50% 50%;
-  transform: perspective(120vh) rotateX(var(--map-tilt, 0deg)) scale(var(--map-scale, 1));
-  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  top: -58%;
+  bottom: -28%;
+  left: -36%;
+  right: -36%;
+  transform-origin: 50% 66%;
+  transform-style: preserve-3d;
+  transform: perspective(92vh) rotateX(var(--map-tilt, 0deg)) scale(var(--map-scale, 1));
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
@@ -86,22 +87,54 @@ html, body {
 #map {
   position: absolute;
   inset: 0;
-  background: #101720;
+  background: #103242;
   z-index: 1;
+  transform-style: preserve-3d;
 }
 
-/* Crisp theme-specific tile grading so cleared streets look vibrant */
+/* Vibrant Pokémon GO-style map color grading (zero watermarks, lush greens & crisp streets) */
 #map-stage.map-theme-atlas .leaflet-tile-pane {
-  filter: saturate(1.18) contrast(1.06) brightness(0.99);
+  filter: saturate(1.42) contrast(1.12) brightness(1.02);
 }
 #map-stage.map-theme-dark .leaflet-tile-pane {
-  filter: invert(100%) hue-rotate(180deg) brightness(0.92) contrast(0.96) saturate(0.75);
+  filter: invert(100%) hue-rotate(196deg) brightness(0.92) contrast(1.12) saturate(1.24);
 }
 #map-stage.map-theme-trails .leaflet-tile-pane {
-  filter: saturate(1.16) contrast(1.05) brightness(0.98);
+  filter: saturate(1.48) contrast(1.10) brightness(1.02);
 }
 #map-stage.map-theme-topo .leaflet-tile-pane {
-  filter: saturate(1.16) contrast(1.06) brightness(0.98);
+  filter: saturate(1.44) contrast(1.10) brightness(1.01);
+}
+
+/* Subtle live atmospheric color wash matching weather & time of day */
+#map-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 433;
+  background: transparent;
+  transition: background 0.8s ease;
+}
+#map-stage[data-weather="clear"][data-time="day"]::after {
+  background: radial-gradient(circle at 82% 8%, rgba(255, 238, 175, 0.14), rgba(56, 189, 248, 0.06) 45%, transparent 78%);
+}
+#map-stage[data-weather="rain"]::after,
+#map-stage[data-weather="heavy_rain"]::after,
+#map-stage[data-weather="thunder"]::after {
+  background: linear-gradient(180deg, rgba(22, 54, 92, 0.22) 0%, rgba(15, 38, 68, 0.08) 100%);
+}
+#map-stage[data-weather="snow"]::after {
+  background: linear-gradient(180deg, rgba(214, 236, 255, 0.22) 0%, rgba(186, 224, 255, 0.06) 100%);
+}
+#map-stage[data-time="dawn"]::after {
+  background: linear-gradient(180deg, rgba(251, 146, 60, 0.18) 0%, rgba(167, 139, 250, 0.06) 55%, transparent 100%);
+}
+#map-stage[data-time="dusk"]::after {
+  background: linear-gradient(180deg, rgba(249, 115, 22, 0.22) 0%, rgba(139, 92, 246, 0.12) 48%, rgba(15, 23, 42, 0.08) 100%);
+}
+#map-stage[data-time="night"]::after {
+  background: linear-gradient(180deg, rgba(15, 23, 66, 0.28) 0%, rgba(30, 58, 138, 0.10) 55%, transparent 100%);
 }
 
 /* Hide Leaflet's internal attribution (overscanned off-screen) in favour of fixed .map-attribution */
@@ -131,19 +164,42 @@ html, body {
   display: none !important;
 }
 
+/* Seamless 3D Weather & Time-Reactive Horizon Sky */
 #horizon-fade {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 435;
-  opacity: var(--tilt-factor, 0);
-  transition: opacity 0.25s ease;
+  opacity: calc(var(--tilt-factor, 0));
+  transition: opacity 0.28s ease, background 0.8s ease;
   background: linear-gradient(
     to bottom,
-    rgba(11, 15, 21, 0.72) 0%,
-    rgba(11, 15, 21, 0.28) 14%,
-    rgba(11, 15, 21, 0) 34%
+    rgba(56, 189, 248, 0.94) 0%,
+    rgba(125, 211, 252, 0.78) 14%,
+    rgba(186, 230, 253, 0.34) 26%,
+    rgba(186, 230, 253, 0) 40%
   );
+}
+#map-stage[data-time="dawn"] #horizon-fade {
+  background: linear-gradient(to bottom, rgba(251, 146, 60, 0.94) 0%, rgba(253, 186, 116, 0.70) 15%, rgba(196, 181, 253, 0.24) 28%, transparent 42%);
+}
+#map-stage[data-time="dusk"] #horizon-fade {
+  background: linear-gradient(to bottom, rgba(109, 40, 217, 0.95) 0%, rgba(249, 115, 22, 0.65) 16%, rgba(253, 186, 116, 0.16) 30%, transparent 44%);
+}
+#map-stage[data-time="night"] #horizon-fade,
+#map-stage.map-theme-dark #horizon-fade {
+  background: linear-gradient(to bottom, rgba(8, 15, 44, 0.98) 0%, rgba(23, 37, 84, 0.82) 15%, rgba(30, 58, 138, 0.24) 29%, transparent 43%);
+}
+#map-stage[data-weather="rain"] #horizon-fade,
+#map-stage[data-weather="heavy_rain"] #horizon-fade,
+#map-stage[data-weather="thunder"] #horizon-fade {
+  background: linear-gradient(to bottom, rgba(23, 45, 76, 0.96) 0%, rgba(51, 78, 108, 0.74) 15%, rgba(100, 116, 139, 0.18) 29%, transparent 42%);
+}
+#map-stage[data-weather="snow"] #horizon-fade {
+  background: linear-gradient(to bottom, rgba(203, 228, 255, 0.95) 0%, rgba(226, 240, 255, 0.72) 15%, rgba(241, 245, 249, 0.18) 29%, transparent 42%);
+}
+#map-stage[data-weather="fog"] #horizon-fade {
+  background: linear-gradient(to bottom, rgba(176, 196, 212, 0.96) 0%, rgba(203, 213, 225, 0.70) 16%, transparent 42%);
 }
 
 #fog-canvas,
@@ -158,41 +214,78 @@ html, body {
 #weather-canvas { z-index: 440; }
 #fx-canvas { z-index: 460; }
 
-/* Ensure road highlights & player marker sit clearly ABOVE the fog canvas */
-.leaflet-pane.leaflet-ni-roads-pane { z-index: 430; }
+/* Preserve 3D space through Leaflet panes so character & beacons stand straight upright */
+.leaflet-map-pane,
+.leaflet-pane.leaflet-ni-roads-pane,
+.leaflet-pane.leaflet-ni-player-pane,
+.leaflet-marker-icon {
+  transform-style: preserve-3d;
+}
+
+/* Ensure 3D extruded road highlights & player marker sit clearly ABOVE the fog canvas */
+.leaflet-pane.leaflet-ni-roads-pane {
+  z-index: 430;
+}
+.leaflet-pane.leaflet-ni-roads-pane canvas {
+  filter: drop-shadow(0 5px 2.5px rgba(8, 22, 38, 0.52)) drop-shadow(0 1px 0 rgba(255, 255, 255, 0.16));
+}
+.leaflet-pane.leaflet-overlay-pane canvas {
+  filter: drop-shadow(0 2px 1.5px rgba(8, 22, 38, 0.30));
+}
 .leaflet-pane.leaflet-ni-player-pane { z-index: 455; }
 .leaflet-pane.leaflet-popup-pane { z-index: 700; }
 
 /* Keep popups easy to read when the map plane tilts in 3D */
 .leaflet-popup {
   transform-origin: 50% 100%;
-  transform: rotateX(calc(-0.65 * var(--map-tilt, 0deg)));
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transform: rotateX(calc(-0.72 * var(--map-tilt, 0deg)));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Animated Moving Explorer Character Marker */
+/* 3D Pokémon GO-Style Trainer Marker + Dual Radar Pulse Rings */
 .player-marker-wrap {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 68px;
+  height: 68px;
   display: grid;
   place-items: center;
   pointer-events: none;
+  transform-style: preserve-3d;
 }
 
 .player-pulse {
   position: absolute;
-  width: 38px;
-  height: 38px;
+  top: 26px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: rgba(239, 68, 68, 0.28);
-  animation: playerPulse 2s ease-out infinite;
+  border: 2px solid rgba(56, 189, 248, 0.85);
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(16, 185, 129, 0.08) 65%, transparent 100%);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.48);
+  animation: playerPulse 2.4s cubic-bezier(0.18, 0.89, 0.32, 1) infinite;
+}
+
+.player-pulse.secondary {
+  animation-delay: 1.2s;
+  border-color: rgba(52, 211, 153, 0.78);
+}
+
+.player-ground-ring {
+  position: absolute;
+  top: 38px;
+  width: 30px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.88);
+  background: rgba(56, 189, 248, 0.24);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.72);
 }
 
 .player-cone {
   position: absolute;
-  width: 58px;
-  height: 58px;
+  top: 15px;
+  width: 68px;
+  height: 68px;
   display: grid;
   place-items: center;
   transition: transform 0.16s linear;
@@ -201,33 +294,33 @@ html, body {
 .player-cone::before {
   content: '';
   position: absolute;
-  top: -12px;
+  top: -16px;
   width: 0;
   height: 0;
-  border-left: 11px solid transparent;
-  border-right: 11px solid transparent;
-  border-bottom: 24px solid rgba(239, 68, 68, 0.34);
-  filter: blur(1px);
+  border-left: 16px solid transparent;
+  border-right: 16px solid transparent;
+  border-bottom: 36px solid rgba(56, 189, 248, 0.38);
+  filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.55));
 }
 
 .player-tilt-stand {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   display: grid;
   place-items: center;
-  transform-origin: 50% 85%;
-  transform: rotateX(calc(-1 * var(--map-tilt, 0deg)));
-  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: 50% 92%;
+  transform: translateY(calc(-10px * var(--tilt-factor, 0))) scaleY(calc(1 + 0.62 * var(--tilt-factor, 0))) scaleX(calc(1 + 0.08 * var(--tilt-factor, 0)));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .player-character {
   position: relative;
   z-index: 2;
-  width: 34px;
-  height: 34px;
+  width: 50px;
+  height: 50px;
   display: grid;
   place-items: center;
-  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6));
+  filter: drop-shadow(0 8px 7px rgba(2, 6, 23, 0.55));
   animation: charIdle 2.2s ease-in-out infinite;
 }
 
@@ -257,12 +350,12 @@ html, body {
 
 @keyframes charIdle {
   0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-1.5px); }
+  50% { transform: translateY(-2px); }
 }
 
 @keyframes charWalk {
   0%, 100% { transform: translateY(0) scale(1.03); }
-  50% { transform: translateY(-3.5px) scale(1.06); }
+  50% { transform: translateY(-4.5px) scale(1.07); }
 }
 
 @keyframes legSwingL {
@@ -276,8 +369,8 @@ html, body {
 }
 
 @keyframes playerPulse {
-  0% { transform: scale(0.65); opacity: 0.9; }
-  100% { transform: scale(1.85); opacity: 0; }
+  0% { transform: scale(0.45); opacity: 0.92; }
+  100% { transform: scale(2.15); opacity: 0; }
 }
 
 /* Zoom In / Out Stack */
@@ -338,21 +431,81 @@ html, body {
   opacity: 0.55;
 }
 
-/* Landmark Markers */
-.landmark-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: rgba(245, 158, 11, 0.35);
-  border: 2px solid rgba(245, 158, 11, 0.75);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.45);
-  transition: transform 0.2s ease;
+/* 3D Floating PokéStop-Inspired Landmark Beacons */
+.landmark-beacon {
+  position: relative;
+  width: 28px;
+  height: 38px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  pointer-events: auto;
+  transform-style: preserve-3d;
 }
 
-.landmark-dot.discovered {
-  background: #f59e0b;
-  border-color: #fff;
+.beacon-base {
+  position: absolute;
+  bottom: 2px;
+  width: 18px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(56, 189, 248, 0.34);
+  border: 1.5px solid rgba(125, 211, 252, 0.9);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.72);
+}
+
+.beacon-stand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 6px;
+  transform-origin: 50% 100%;
+  transform: scaleY(calc(1 + 0.62 * var(--tilt-factor, 0)));
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: beaconFloat 2.6s ease-in-out infinite;
+}
+
+.beacon-stem {
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, rgba(186, 230, 253, 0.95), rgba(56, 189, 248, 0.4));
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.65);
+  order: 2;
+}
+
+.beacon-orb {
+  order: 1;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #e0f2fe 0%, #38bdf8 48%, #0284c7 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.9), inset 0 -2px 4px rgba(3, 105, 161, 0.6);
+  margin-bottom: -2px;
+}
+
+.landmark-beacon.discovered .beacon-base {
+  background: rgba(245, 158, 11, 0.38);
+  border-color: rgba(253, 224, 71, 0.95);
   box-shadow: 0 0 14px rgba(245, 158, 11, 0.8);
+}
+
+.landmark-beacon.discovered .beacon-stem {
+  background: linear-gradient(180deg, rgba(254, 240, 138, 0.95), rgba(245, 158, 11, 0.4));
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.72);
+}
+
+.landmark-beacon.discovered .beacon-orb {
+  background: radial-gradient(circle at 35% 32%, #fef9c3 0%, #facc15 45%, #d97706 100%);
+  box-shadow: 0 0 16px rgba(250, 204, 21, 0.95), inset 0 -2px 4px rgba(180, 83, 9, 0.6);
+}
+
+@keyframes beaconFloat {
+  0%, 100% { transform: scaleY(calc(1 + 0.62 * var(--tilt-factor, 0))) translateY(0); }
+  50% { transform: scaleY(calc(1 + 0.62 * var(--tilt-factor, 0))) translateY(-4px); }
 }
 
 /* ── Floating Top HUD ─────────────────────────────────────────────────────── */

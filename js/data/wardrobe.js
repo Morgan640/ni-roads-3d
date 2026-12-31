@@ -300,51 +300,79 @@ export function findGearItem(slot, id) {
   return null;
 }
 
-function renderHatSvg(hat) {
+let _svgUid = 0;
+
+function shiftHex(hex, amount) {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return '#64748b';
+  const num = parseInt(clean, 16);
+  const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
+  const r = clamp(((num >> 16) & 255) + amount);
+  const g = clamp(((num >> 8) & 255) + amount);
+  const b = clamp((num & 255) + amount);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+}
+
+function renderHatSvg(hat, gid) {
   switch (hat.id) {
     case 'beanie':
       return `
-        <path d="M10.4 7.4C10.5 2.7 21.5 2.7 21.6 7.4Z" fill="${hat.color}" stroke="#fff" stroke-width="0.9"/>
-        <rect x="10" y="6.3" width="12" height="2.4" rx="1.2" fill="${hat.accent}"/>
-        <circle cx="16" cy="2.1" r="1.7" fill="${hat.accent}" stroke="#fff" stroke-width="0.6"/>`;
+        <path d="M9.8 8.0C9.9 2.3 22.1 2.3 22.2 8.0Z" fill="url(#${gid}h)" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.45"/>
+        <ellipse cx="14.2" cy="4.7" rx="2.7" ry="1.2" transform="rotate(-18 14.2 4.7)" fill="#fff" opacity="0.28"/>
+        <rect x="9.5" y="6.6" width="13" height="2.7" rx="1.35" fill="${hat.accent}" stroke="#0f172a" stroke-opacity="0.18" stroke-width="0.4"/>
+        <path d="M10.8 7.3H21.2" stroke="#fff" stroke-opacity="0.35" stroke-width="0.7" stroke-linecap="round"/>
+        <circle cx="16" cy="2.1" r="1.9" fill="${hat.accent}" stroke="#0f172a" stroke-opacity="0.18" stroke-width="0.4"/>
+        <circle cx="15.4" cy="1.55" r="0.65" fill="#fff" opacity="0.5"/>`;
     case 'visor':
       return `
-        <rect x="10.4" y="5.6" width="11.2" height="2.2" rx="1" fill="${hat.color}" stroke="#fff" stroke-width="0.8"/>
-        <path d="M11 7.6L21.8 7.6L23.2 9.1L12.5 9.1Z" fill="${hat.accent}"/>`;
+        <rect x="9.8" y="5.8" width="12.4" height="2.5" rx="1.2" fill="url(#${gid}h)" stroke="#0f172a" stroke-opacity="0.2" stroke-width="0.4"/>
+        <path d="M10.8 7.9L22.5 7.9L24.1 9.8L12.6 9.8Z" fill="${hat.accent}"/>
+        <path d="M11.6 8.3L22.1 8.3" stroke="#fff" stroke-opacity="0.4" stroke-width="0.55" stroke-linecap="round"/>`;
     case 'bucket':
       return `
-        <path d="M11.6 6.2C11.9 2.9 20.1 2.9 20.4 6.2Z" fill="${hat.color}" stroke="#fff" stroke-width="0.8"/>
-        <path d="M8.8 7.4Q16 5.4 23.2 7.4L22.2 8.7Q16 7.1 9.8 8.7Z" fill="${hat.color}" stroke="${hat.accent}" stroke-width="0.8"/>`;
+        <path d="M11.1 6.7C11.4 2.8 20.6 2.8 20.9 6.7Z" fill="url(#${gid}h)"/>
+        <path d="M8.1 7.9Q16 5.5 23.9 7.9L22.7 9.4Q16 7.4 9.3 9.4Z" fill="url(#${gid}h)" stroke="${hat.accent}" stroke-width="0.85"/>
+        <ellipse cx="14.2" cy="4.4" rx="2.2" ry="0.9" transform="rotate(-15 14.2 4.4)" fill="#fff" opacity="0.28"/>`;
     case 'storm_hood':
       return `
-        <path d="M9.6 11.4C9.2 3.2 12.2 1.8 16 1.8C19.8 1.8 22.8 3.2 22.4 11.4L21 10.6C20.9 4.5 11.1 4.5 11 10.6Z" fill="${hat.color}" stroke="${hat.accent}" stroke-width="0.9"/>`;
+        <path d="M9.0 12.2C8.4 2.8 11.8 1.4 16 1.4C20.2 1.4 23.6 2.8 23.0 12.2L21.0 11.1C20.9 4.5 11.1 4.5 11.0 11.1Z" fill="url(#${gid}h)" stroke="${hat.accent}" stroke-width="0.85"/>
+        <path d="M11.4 4.2Q16 2.4 20.6 4.2" stroke="#fff" stroke-opacity="0.32" stroke-width="0.9" stroke-linecap="round"/>`;
     case 'night_cap':
       return `
-        <path d="M10.8 6.8C11.2 3.1 20.8 3.1 21.2 6.8Z" fill="${hat.color}" stroke="#fff" stroke-width="0.8"/>
-        <path d="M11.5 6.8L22.4 6.8L23.2 8.1L12.2 8.1Z" fill="${hat.color}"/>
-        <circle cx="16" cy="5.0" r="1.45" fill="${hat.accent}"/>`;
+        <path d="M10.2 7.3C10.6 2.8 21.4 2.8 21.8 7.3Z" fill="url(#${gid}h)"/>
+        <path d="M11.2 7.2L23.2 7.2L24.2 8.9L12.1 8.9Z" fill="${shiftHex(hat.color, -18)}"/>
+        <ellipse cx="14.2" cy="4.7" rx="2.4" ry="1.0" transform="rotate(-16 14.2 4.7)" fill="#fff" opacity="0.26"/>
+        <circle cx="16" cy="5.2" r="1.5" fill="${hat.accent}"/>
+        <circle cx="15.5" cy="4.8" r="0.45" fill="#fff" opacity="0.7"/>`;
     case 'fedora':
       return `
-        <ellipse cx="16" cy="6.8" rx="7.6" ry="1.8" fill="${hat.color}" stroke="#fff" stroke-width="0.7"/>
-        <path d="M11.5 6.4L12.5 2.7Q16 3.5 19.5 2.7L20.5 6.4Z" fill="${hat.color}"/>
-        <rect x="11.8" y="5.1" width="8.4" height="1.2" rx="0.5" fill="${hat.accent}"/>`;
+        <ellipse cx="16" cy="7.3" rx="8.4" ry="2.1" fill="${shiftHex(hat.color, -18)}" stroke="#0f172a" stroke-opacity="0.25" stroke-width="0.4"/>
+        <path d="M11.0 6.8L12.2 2.5Q16 3.5 19.8 2.5L21.0 6.8Z" fill="url(#${gid}h)"/>
+        <rect x="11.3" y="5.4" width="9.4" height="1.35" rx="0.6" fill="${hat.accent}"/>
+        <ellipse cx="14.4" cy="3.8" rx="1.9" ry="0.75" fill="#fff" opacity="0.25"/>`;
     case 'crown':
       return `
-        <path d="M10.8 7.0L10.3 2.5L13.4 4.8L16 1.4L18.6 4.8L21.7 2.5L21.2 7.0Z" fill="${hat.color}" stroke="${hat.accent}" stroke-width="0.9" stroke-linejoin="round"/>
-        <circle cx="16" cy="4.9" r="1.1" fill="#ef4444"/>`;
+        <path d="M10.2 7.6L9.5 2.4L13.1 4.9L16 1.2L18.9 4.9L22.5 2.4L21.8 7.6Z" fill="url(#${gid}h)" stroke="${hat.accent}" stroke-width="0.9" stroke-linejoin="round"/>
+        <circle cx="16" cy="5.1" r="1.25" fill="#ef4444" stroke="#fff" stroke-width="0.35"/>
+        <circle cx="12.5" cy="5.5" r="0.75" fill="#38bdf8"/>
+        <circle cx="19.5" cy="5.5" r="0.75" fill="#10b981"/>
+        <circle cx="15.6" cy="4.7" r="0.4" fill="#fff" opacity="0.8"/>`;
     case 'cap':
     default:
       return `
-        <path d="M11 6.7C11.3 3.4 13.4 2.2 16 2.2C18.6 2.2 20.7 3.4 21 6.7Z" fill="${hat.color}" stroke="#fff" stroke-width="0.7"/>
-        <path d="M11.4 6.5L22.6 6.5L23.4 7.8L12.1 7.8Z" fill="${hat.accent}"/>`;
+        <path d="M10.1 7.2C10.5 2.9 13.0 1.8 16 1.8C19.0 1.8 21.5 2.9 21.9 7.2Z" fill="url(#${gid}h)"/>
+        <ellipse cx="14.1" cy="4.1" rx="2.5" ry="1.05" transform="rotate(-18 14.1 4.1)" fill="#fff" opacity="0.34"/>
+        <path d="M10.8 7.0C14.8 6.0 19.6 6.2 23.6 7.5L24.5 9.1C20.0 9.6 15.2 9.4 11.4 8.5Z" fill="url(#${gid}hb)" stroke="#0f172a" stroke-opacity="0.18" stroke-width="0.35"/>
+        <path d="M12.2 7.5C15.8 7.0 19.5 7.2 22.8 8.0" stroke="#fff" stroke-opacity="0.4" stroke-width="0.55" stroke-linecap="round"/>
+        <circle cx="16" cy="2.1" r="0.75" fill="${hat.accent}"/>`;
   }
 }
 
 /**
- * Render the customizable walking explorer character as crisp inline SVG.
+ * Render the customizable walking explorer character as a volumetric 3D-shaded inline SVG.
  * Safe: all color/item IDs are resolved exclusively from allowlisted wardrobe catalogs.
  */
-export function renderExplorerSvg(character, { size = 34, showShadow = true } = {}) {
+export function renderExplorerSvg(character, { size = 40, showShadow = true } = {}) {
   const ch = sanitizeCharacter(character);
   const hat = findGearItem('hat', ch.hat);
   const shirt = findGearItem('shirt', ch.shirt);
@@ -352,47 +380,134 @@ export function renderExplorerSvg(character, { size = 34, showShadow = true } = 
   const skin = (SKIN_TONES.find((x) => x.id === ch.skin) || SKIN_TONES[1]).hex;
   const hair = (HAIR_COLORS.find((x) => x.id === ch.hair) || HAIR_COLORS[0]).hex;
 
+  const gid = `ex${++_svgUid}_`;
   const isHiVis = shirt.id === 'hivis_captain';
-  const pantsColor = '#1e293b';
 
-  return `<svg width="${Number(size)}" height="${Number(size)}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-    ${showShadow ? '<ellipse cx="16" cy="29" rx="7.2" ry="2.4" fill="rgba(0,0,0,0.42)"/>' : ''}
-    <!-- Legs -->
+  const shirtHi = shiftHex(shirt.color, 44);
+  const shirtLo = shiftHex(shirt.color, -46);
+  const hatHi = shiftHex(hat.color, 42);
+  const hatLo = shiftHex(hat.color, -40);
+  const hatAccentLo = shiftHex(hat.accent, -34);
+  const skinHi = shiftHex(skin, 28);
+  const skinLo = shiftHex(skin, -30);
+  const hairHi = shiftHex(hair, 36);
+  const hairLo = shiftHex(hair, -32);
+  const shoeHi = shiftHex(shoes.color, 34);
+  const shoeLo = shiftHex(shoes.color, -38);
+
+  return `<svg width="${Number(size)}" height="${Number(size)}" viewBox="0 0 32 34" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs>
+      <radialGradient id="${gid}sk" cx="38%" cy="32%" r="68%">
+        <stop offset="0%" stop-color="${skinHi}"/>
+        <stop offset="58%" stop-color="${skin}"/>
+        <stop offset="100%" stop-color="${skinLo}"/>
+      </radialGradient>
+      <linearGradient id="${gid}hr" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${hairHi}"/>
+        <stop offset="55%" stop-color="${hair}"/>
+        <stop offset="100%" stop-color="${hairLo}"/>
+      </linearGradient>
+      <linearGradient id="${gid}sh" x1="0.2" y1="0" x2="0.85" y2="1">
+        <stop offset="0%" stop-color="${shirtHi}"/>
+        <stop offset="52%" stop-color="${shirt.color}"/>
+        <stop offset="100%" stop-color="${shirtLo}"/>
+      </linearGradient>
+      <linearGradient id="${gid}h" x1="0.2" y1="0" x2="0.8" y2="1">
+        <stop offset="0%" stop-color="${hatHi}"/>
+        <stop offset="55%" stop-color="${hat.color}"/>
+        <stop offset="100%" stop-color="${hatLo}"/>
+      </linearGradient>
+      <linearGradient id="${gid}hb" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${hat.accent}"/>
+        <stop offset="100%" stop-color="${hatAccentLo}"/>
+      </linearGradient>
+      <linearGradient id="${gid}sn" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="${shoeHi}"/>
+        <stop offset="100%" stop-color="${shoeLo}"/>
+      </linearGradient>
+      <linearGradient id="${gid}pt" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#334155"/>
+        <stop offset="50%" stop-color="#1e293b"/>
+        <stop offset="100%" stop-color="#0f172a"/>
+      </linearGradient>
+      <linearGradient id="${gid}bp" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#64748b"/>
+        <stop offset="100%" stop-color="#1e293b"/>
+      </linearGradient>
+    </defs>
+
+    ${showShadow ? `
+      <ellipse cx="16.4" cy="31.2" rx="8.6" ry="2.7" fill="rgba(2, 6, 23, 0.44)"/>
+      <ellipse cx="16.0" cy="31.0" rx="5.2" ry="1.5" fill="rgba(2, 6, 23, 0.32)"/>
+    ` : ''}
+
+    <!-- 3D Backpack body peeking behind shoulders -->
+    <rect x="8.8" y="13.2" width="14.4" height="9.4" rx="4.2" fill="url(#${gid}bp)" stroke="#0f172a" stroke-opacity="0.32" stroke-width="0.5"/>
+    <path d="M10.4 15.2H21.6" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="0.7" stroke-linecap="round"/>
+
+    <!-- Legs & sculpted 3D sneakers -->
     <g class="char-leg-l">
-      <line x1="13.2" y1="21" x2="11.8" y2="26.5" stroke="${pantsColor}" stroke-width="3.2" stroke-linecap="round"/>
-      <rect x="8.8" y="25.8" width="5.2" height="2.6" rx="1.2" fill="${shoes.color}" stroke="#0f172a" stroke-width="0.5"/>
-      <rect x="8.8" y="27.6" width="5.2" height="1.1" rx="0.5" fill="${shoes.sole}"/>
+      <line x1="13.0" y1="21.8" x2="11.6" y2="27.6" stroke="url(#${gid}pt)" stroke-width="4.1" stroke-linecap="round"/>
+      <line x1="12.2" y1="22.4" x2="11.0" y2="26.6" stroke="#64748b" stroke-opacity="0.32" stroke-width="1" stroke-linecap="round"/>
+      <rect x="8.1" y="26.8" width="6.2" height="3.2" rx="1.6" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.35" stroke-width="0.45"/>
+      <ellipse cx="10.4" cy="27.5" rx="1.4" ry="0.5" fill="#fff" opacity="0.38"/>
+      <rect x="8.0" y="29.0" width="6.4" height="1.35" rx="0.68" fill="${shoes.sole}" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.35"/>
     </g>
     <g class="char-leg-r">
-      <line x1="18.8" y1="21" x2="20.2" y2="26.5" stroke="${pantsColor}" stroke-width="3.2" stroke-linecap="round"/>
-      <rect x="18" y="25.8" width="5.2" height="2.6" rx="1.2" fill="${shoes.color}" stroke="#0f172a" stroke-width="0.5"/>
-      <rect x="18" y="27.6" width="5.2" height="1.1" rx="0.5" fill="${shoes.sole}"/>
+      <line x1="19.0" y1="21.8" x2="20.4" y2="27.6" stroke="url(#${gid}pt)" stroke-width="4.1" stroke-linecap="round"/>
+      <line x1="18.2" y1="22.4" x2="19.4" y2="26.6" stroke="#64748b" stroke-opacity="0.26" stroke-width="1" stroke-linecap="round"/>
+      <rect x="17.7" y="26.8" width="6.2" height="3.2" rx="1.6" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.35" stroke-width="0.45"/>
+      <ellipse cx="20.0" cy="27.5" rx="1.4" ry="0.5" fill="#fff" opacity="0.38"/>
+      <rect x="17.6" y="29.0" width="6.4" height="1.35" rx="0.68" fill="${shoes.sole}" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.35"/>
     </g>
-    <!-- Arms -->
+
+    <!-- 3D Cylindrical Arms -->
     <g class="char-arm-l">
-      <line x1="10.4" y1="14" x2="7.2" y2="19.6" stroke="${shirt.color}" stroke-width="3.1" stroke-linecap="round"/>
-      <circle cx="7.0" cy="20.1" r="1.4" fill="${skin}"/>
+      <line x1="10.0" y1="14.6" x2="6.6" y2="20.8" stroke="url(#${gid}sh)" stroke-width="3.9" stroke-linecap="round"/>
+      <circle cx="6.4" cy="21.4" r="1.75" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.16" stroke-width="0.35"/>
+      <circle cx="5.9" cy="20.9" r="0.55" fill="#fff" opacity="0.38"/>
     </g>
     <g class="char-arm-r">
-      <line x1="21.6" y1="14" x2="24.8" y2="19.6" stroke="${shirt.color}" stroke-width="3.1" stroke-linecap="round"/>
-      <circle cx="25.0" cy="20.1" r="1.4" fill="${skin}"/>
+      <line x1="22.0" y1="14.6" x2="25.4" y2="20.8" stroke="url(#${gid}sh)" stroke-width="3.9" stroke-linecap="round"/>
+      <circle cx="25.6" cy="21.4" r="1.75" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.16" stroke-width="0.35"/>
+      <circle cx="25.1" cy="20.9" r="0.55" fill="#fff" opacity="0.38"/>
     </g>
-    <!-- Backpack strap peek -->
-    <rect x="10.4" y="12.6" width="11.2" height="8.2" rx="3" fill="#334155" stroke="#fff" stroke-width="0.8"/>
-    <!-- Shirt / Jacket -->
-    <rect x="10.4" y="12.1" width="11.2" height="10.2" rx="3.8" fill="${shirt.color}" stroke="#ffffff" stroke-width="1.4"/>
+
+    <!-- Sculpted 3D Jacket / Torso -->
+    <rect x="9.6" y="12.6" width="12.8" height="11.2" rx="4.6" fill="url(#${gid}sh)" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.25"/>
+    <!-- Top shoulder specular sheen -->
+    <ellipse cx="14.2" cy="14.3" rx="3.4" ry="1.2" fill="#fff" opacity="0.25"/>
+    <!-- Backpack shoulder straps -->
+    <path d="M12.2 13.0L11.6 18.6" stroke="#334155" stroke-opacity="0.6" stroke-width="1.2" stroke-linecap="round"/>
+    <path d="M19.8 13.0L20.4 18.6" stroke="#334155" stroke-opacity="0.6" stroke-width="1.2" stroke-linecap="round"/>
+    <!-- Collar / Neck shadow -->
+    <ellipse cx="16" cy="13.2" rx="3.6" ry="1.2" fill="rgba(15, 23, 42, 0.25)"/>
     ${isHiVis
-      ? `<rect x="10.9" y="16.2" width="10.2" height="1.6" fill="#e2e8f0"/><rect x="10.9" y="19.1" width="10.2" height="1.3" fill="#e2e8f0"/>`
-      : `<line x1="16" y1="13" x2="16" y2="21.5" stroke="${shirt.accent}" stroke-width="1.2" stroke-linecap="round" opacity="0.85"/>`
+      ? `<rect x="10.2" y="17.0" width="11.6" height="1.7" rx="0.4" fill="#e2e8f0"/><rect x="10.2" y="20.0" width="11.6" height="1.4" rx="0.4" fill="#e2e8f0"/>`
+      : `<line x1="16" y1="13.8" x2="16" y2="23.0" stroke="${shirt.accent}" stroke-width="1.4" stroke-linecap="round" opacity="0.9"/>`
     }
-    <!-- Head & Hair -->
-    <circle cx="16" cy="8.3" r="4.8" fill="${skin}" stroke="#ffffff" stroke-width="1.3"/>
-    <path d="M11.3 8.1C11.3 5.2 13.4 4.1 16 4.1C18.6 4.1 20.7 5.2 20.7 8.1L20.1 8.8C19.6 7.0 18.0 6.2 16 6.2C14.0 6.2 12.4 7.0 11.9 8.8Z" fill="${hair}"/>
-    <!-- Eyes & tiny smile -->
-    <circle cx="14.4" cy="8.7" r="0.65" fill="#0f172a"/>
-    <circle cx="17.6" cy="8.7" r="0.65" fill="#0f172a"/>
-    <path d="M14.7 10.4Q16 11.4 17.3 10.4" stroke="#7c2d12" stroke-width="0.7" stroke-linecap="round" fill="none"/>
-    <!-- Hat -->
-    ${renderHatSvg(hat)}
+
+    <!-- Ears -->
+    <circle cx="10.8" cy="9.2" r="1.3" fill="url(#${gid}sk)"/>
+    <circle cx="21.2" cy="9.2" r="1.3" fill="url(#${gid}sk)"/>
+
+    <!-- Spherical 3D Head -->
+    <circle cx="16" cy="8.7" r="5.3" fill="url(#${gid}sk)" stroke="#ffffff" stroke-opacity="0.92" stroke-width="1.1"/>
+    <!-- Sculpted 3D Hair with sheen -->
+    <path d="M10.7 8.4C10.7 5.0 13.0 3.7 16 3.7C19.0 3.7 21.3 5.0 21.3 8.4L20.5 9.2C19.9 7.1 18.2 6.2 16 6.2C13.8 6.2 12.1 7.1 11.5 9.2Z" fill="url(#${gid}hr)"/>
+    <!-- Cheeks -->
+    <ellipse cx="12.7" cy="10.3" rx="0.95" ry="0.52" fill="#f43f5e" opacity="0.26"/>
+    <ellipse cx="19.3" cy="10.3" rx="0.95" ry="0.52" fill="#f43f5e" opacity="0.26"/>
+    <!-- Expressive eyes with sparkle glint -->
+    <circle cx="14.1" cy="9.1" r="0.82" fill="#0f172a"/>
+    <circle cx="13.82" cy="8.82" r="0.28" fill="#ffffff"/>
+    <circle cx="17.9" cy="9.1" r="0.82" fill="#0f172a"/>
+    <circle cx="17.62" cy="8.82" r="0.28" fill="#ffffff"/>
+    <!-- Smile -->
+    <path d="M14.5 11.0Q16 12.2 17.5 11.0" stroke="#7c2d12" stroke-width="0.78" stroke-linecap="round" fill="none"/>
+
+    <!-- Hat underside ambient occlusion + 3D Hat -->
+    <ellipse cx="16" cy="7.2" rx="5.1" ry="0.9" fill="rgba(15, 23, 42, 0.22)"/>
+    ${renderHatSvg(hat, gid)}
   </svg>`;
 }

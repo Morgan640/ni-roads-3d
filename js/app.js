@@ -79,32 +79,32 @@ import {
 const MAP_THEMES = [
   {
     id: 'atlas',
-    label: 'Atlas Light',
-    desc: 'Crisp streets, green parks & blue rivers',
+    label: 'Explorer Day',
+    desc: 'Vibrant sunlit parks, teal water & crisp 3D streets',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
     subdomains: '',
     attr: 'Tiles &copy; Esri &amp; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
   },
   {
     id: 'dark',
-    label: 'Midnight Dark',
-    desc: 'Sleek dark streets for night walks',
+    label: 'Starlight Night',
+    desc: 'Deep indigo streets with glowing highlights',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     subdomains: '',
     attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
   },
   {
     id: 'trails',
-    label: 'Walking Trails',
-    desc: 'Footpaths, greenways & bike lanes (CyclOSM)',
+    label: 'Emerald Trails',
+    desc: 'Lush footpaths, greenways & bike lanes (CyclOSM)',
     url: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',
     subdomains: 'abc',
     attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &amp; <a href="https://www.cyclosm.org" target="_blank" rel="noopener noreferrer">CyclOSM</a>'
   },
   {
     id: 'topo',
-    label: 'Topo Hills',
-    desc: 'Elevation contours for Slemish & Glens',
+    label: 'Highland Topo',
+    desc: 'Rich elevation contours for Slemish & Glens',
     url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
     subdomains: 'abc',
     attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &amp; <a href="https://opentopomap.org" target="_blank" rel="noopener noreferrer">OpenTopoMap</a>'
@@ -181,6 +181,7 @@ let weather;
 let sensors;
 let roadLayers = new Map();
 let roadHaloLayers = new Map();
+let roadHighlightLayers = new Map();
 let roadProgressLayers = new Map();
 let landmarkMarkers = new Map();
 let targetRoadId = null;
@@ -289,11 +290,11 @@ function weatherIconSvg(condition) {
   }
 }
 
-// ── Auto 3D Perspective (smoothly flattens to 2D when zoomed out) ─────────────
-const TILT_START_ZOOM = 13.5; // ≤ 13.5 is completely flat 2D
-const TILT_FULL_ZOOM = 17.0;  // ≥ 17.0 reaches full 3D perspective
-const TILT_MAX_DEG = 36;
-const TILT_MAX_SCALE = 1.24;
+// ── Auto 3D Perspective (Pokémon GO street angle, flattens to 2D zoomed out) ──
+const TILT_START_ZOOM = 12.6; // ≤ 12.6 is completely flat 2D
+const TILT_FULL_ZOOM = 16.5;  // ≥ 16.5 reaches full 3D overworld angle
+const TILT_MAX_DEG = 46;
+const TILT_MAX_SCALE = 1.32;
 
 function updateMapTilt(instant = false) {
   if (!map) return;
@@ -501,17 +502,19 @@ function initMap() {
     : [54.8642, -6.2775];
   setPlayerMarker(startPos[0], startPos[1], 0, false);
 
-  // Frame Ballymena, Broughshane & Ahoghill cleanly inside the visible viewport
-  map.fitBounds(AREA_BOUNDS, { padding: getViewportFitPadding() });
+  // Open right in Pokémon GO-style 3D street view around the player / Ballymena
+  map.setView(startPos, 15.6, { animate: false });
   updateMapTilt(true);
 }
 
 function clearRoadLayers() {
   for (const lyr of roadLayers.values()) map.removeLayer(lyr);
   for (const lyr of roadHaloLayers.values()) map.removeLayer(lyr);
+  for (const lyr of roadHighlightLayers.values()) map.removeLayer(lyr);
   for (const lyr of roadProgressLayers.values()) map.removeLayer(lyr);
   roadLayers.clear();
   roadHaloLayers.clear();
+  roadHighlightLayers.clear();
   roadProgressLayers.clear();
 }
 
@@ -527,36 +530,70 @@ function renderRoads() {
     const segments = getRoadSegments(road);
 
     if (isDone) {
-      // Soft dark/glow outer casing so travelled roads pop richly above every map theme
+      // 3D raised bevel curb wall around completed roads
       const halo = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(255, 255, 255, 0.25)' : 'rgba(15, 23, 42, 0.58)',
-        weight: meta.weight + 4.4,
-        opacity: 0.9,
+        color: isDarkTheme ? 'rgba(255, 255, 255, 0.34)' : 'rgba(15, 23, 42, 0.72)',
+        weight: meta.weight + 6.4,
+        opacity: 0.95,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
         pane: 'ni-roads-pane'
       }).addTo(map);
       roadHaloLayers.set(road.id, halo);
+
+      // Glossy top road ribbon
+      const baseLine = L.polyline(segments, {
+        color: safeColor,
+        weight: meta.weight + 2.4,
+        opacity: 1,
+        lineCap: 'round',
+        lineJoin: 'round',
+        pane: 'ni-roads-pane'
+      }).addTo(map);
+      baseLine.bindPopup(() => buildRoadPopup(road, thresholdPct));
+      roadLayers.set(road.id, baseLine);
+
+      // Crisp specular crown highlight catching sunlight down the road center
+      const sheen = L.polyline(segments, {
+        color: 'rgba(255, 255, 255, 0.44)',
+        weight: Math.max(1.2, meta.weight * 0.32),
+        opacity: 0.9,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+        pane: 'ni-roads-pane'
+      }).addTo(map);
+      roadHighlightLayers.set(road.id, sheen);
+    } else {
+      // Subtle raised game-board curb casing for unexplored roads (Pokémon GO feel!)
+      const curb = L.polyline(segments, {
+        color: isDarkTheme ? 'rgba(15, 23, 42, 0.65)' : 'rgba(14, 54, 72, 0.42)',
+        weight: Math.max(3.6, meta.weight + 0.6),
+        opacity: 0.78,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false,
+        pane: 'overlayPane'
+      }).addTo(map);
+      roadHaloLayers.set(road.id, curb);
+
+      const baseLine = L.polyline(segments, {
+        color: isDarkTheme ? 'rgba(148, 197, 255, 0.38)' : 'rgba(235, 248, 255, 0.62)',
+        weight: Math.max(2.0, meta.weight * 0.62),
+        opacity: 0.85,
+        lineCap: 'round',
+        lineJoin: 'round',
+        pane: 'overlayPane'
+      }).addTo(map);
+      baseLine.bindPopup(() => buildRoadPopup(road, thresholdPct));
+      roadLayers.set(road.id, baseLine);
     }
-
-    const baseLine = L.polyline(segments, {
-      color: isDone ? safeColor : (isDarkTheme ? 'rgba(203, 213, 225, 0.24)' : 'rgba(226, 232, 240, 0.34)'),
-      weight: isDone ? meta.weight + 1.2 : 1.9,
-      opacity: isDone ? 0.98 : 0.55,
-      dashArray: isDone ? null : '3 6',
-      lineCap: 'round',
-      lineJoin: 'round',
-      pane: isDone ? 'ni-roads-pane' : 'overlayPane'
-    }).addTo(map);
-
-    baseLine.bindPopup(() => buildRoadPopup(road, thresholdPct));
-    roadLayers.set(road.id, baseLine);
 
     const partialLine = L.polyline([], {
       color: safeColor,
-      weight: meta.weight + 0.6,
-      opacity: 0.96,
+      weight: meta.weight + 1.8,
+      opacity: 0.98,
       lineCap: 'round',
       lineJoin: 'round',
       pane: 'ni-roads-pane'
@@ -618,9 +655,16 @@ function renderLandmarks() {
     const discovered = state.discoveredLandmarks.includes(lm.id);
     const icon = L.divIcon({
       className: '',
-      html: `<div class="landmark-dot ${discovered ? 'discovered' : ''}"></div>`,
-      iconSize: [14, 14],
-      iconAnchor: [7, 7]
+      html: `
+        <div class="landmark-beacon ${discovered ? 'discovered' : ''}">
+          <span class="beacon-base"></span>
+          <div class="beacon-stand">
+            <span class="beacon-stem"></span>
+            <span class="beacon-orb"></span>
+          </div>
+        </div>`,
+      iconSize: [28, 38],
+      iconAnchor: [14, 30]
     });
     const marker = L.marker([lm.lat, lm.lng], {
       icon,
@@ -659,13 +703,15 @@ function updateMiniAvatar() {
 }
 
 /**
- * Animated customizable walking character SVG showing exact GPS location & heading.
+ * Animated customizable 3D-shaded walking trainer showing exact GPS location & heading.
  */
 function buildCharacterIcon(headingDeg, walking) {
-  const svg = renderExplorerSvg(state.character, { size: 34, showShadow: true });
+  const svg = renderExplorerSvg(state.character, { size: 48, showShadow: true });
   const html = `
     <div class="player-marker-wrap">
       <span class="player-pulse"></span>
+      <span class="player-pulse secondary"></span>
+      <span class="player-ground-ring"></span>
       <span class="player-cone" style="transform:rotate(${Math.round(headingDeg)}deg)"></span>
       <div class="player-tilt-stand">
         <div class="player-character ${walking ? 'walking' : ''}">
@@ -676,8 +722,8 @@ function buildCharacterIcon(headingDeg, walking) {
   return L.divIcon({
     className: '',
     html,
-    iconSize: [48, 48],
-    iconAnchor: [24, 24]
+    iconSize: [68, 68],
+    iconAnchor: [34, 46]
   });
 }
 
@@ -2859,15 +2905,26 @@ function maybeRefreshLiveWeather(lat, lng, force = false) {
   weather.fetchLiveWeather(lat, lng);
 }
 
+function syncStageAtmosphere(condition) {
+  const stage = $('map-stage');
+  if (!stage) return;
+  const h = new Date().getHours();
+  const tod = h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night';
+  stage.dataset.time = tod;
+  stage.dataset.weather = condition || 'cloudy';
+}
+
 // ── Bootstrap ────────────────────────────────────────────────────────────────
 function bootstrap() {
   soundEngine.setEnabled(state.settings.soundEnabled);
   initMap();
+  syncStageAtmosphere('cloudy');
 
   weather = new WeatherEngine($('weather-canvas'), (info) => {
     $('weather-icon').innerHTML = weatherIconSvg(info.condition);
     $('weather-temp').textContent = info.temp !== null ? `${info.temp}°` : '--°';
     $('weather-label').textContent = info.label;
+    syncStageAtmosphere(info.condition);
   });
   weather.setEnabled(state.settings.weatherEffects);
   weather.setOverride('live');
