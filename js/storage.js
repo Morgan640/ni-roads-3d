@@ -14,7 +14,7 @@ export const DEFAULT_SETTINGS = {
   batterySaverAuto: true,
   weatherEffects: true,
   mapTheme: 'atlas',        // 'atlas' | 'dark' | 'trails' | 'topo'
-  fogOpacity: 0.56,
+  fogOpacity: 0.36,
   revealRadiusMeters: 80,   // Street-level reveal halo around character
   gpsToleranceMeters: 14,   // Pavement wiggle room (~14m) so walking either side counts
   completionThreshold: 0.9, // 90% travelled completes the road
