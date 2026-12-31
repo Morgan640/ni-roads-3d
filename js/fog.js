@@ -9,8 +9,9 @@ export class FogOfWar {
     this.map = map;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.opacity = 0.78;
-    this.defaultRadiusMeters = 2800;
+    this.opacity = 0.56;
+    this.defaultRadiusMeters = 80;
+    this.theme = 'atlas';
     this.points = [];
     this.completedPolylines = [];
     this.pending = false;
@@ -19,6 +20,11 @@ export class FogOfWar {
     this.map.on('move zoom zoomend moveend resize viewreset', this._onUpdate);
     window.addEventListener('resize', this._onUpdate);
     this.resize();
+  }
+
+  setTheme(theme) {
+    this.theme = theme || 'atlas';
+    this.scheduleRender();
   }
 
   resize() {
@@ -35,7 +41,7 @@ export class FogOfWar {
   }
 
   setOpacity(opacity) {
-    this.opacity = Math.max(0.15, Math.min(0.95, opacity));
+    this.opacity = Math.max(0.15, Math.min(0.92, opacity));
     this.scheduleRender();
   }
 
@@ -74,11 +80,20 @@ export class FogOfWar {
 
     ctx.clearRect(0, 0, w, h);
 
-    // 1. Paint matte grey fog of war covering the whole viewport
+    // 1. Paint atmospheric fog of war tinted to match the active map style
     ctx.globalCompositeOperation = 'source-over';
-    const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, w * 0.1, w * 0.5, h * 0.5, Math.max(w, h) * 0.78);
-    grad.addColorStop(0, `rgba(28, 33, 41, ${this.opacity})`);
-    grad.addColorStop(1, `rgba(18, 22, 28, ${Math.min(0.90, this.opacity + 0.08)})`);
+    const grad = ctx.createRadialGradient(w * 0.5, h * 0.44, w * 0.08, w * 0.5, h * 0.5, Math.max(w, h) * 0.8);
+    if (this.theme === 'dark') {
+      grad.addColorStop(0, `rgba(11, 18, 28, ${this.opacity})`);
+      grad.addColorStop(1, `rgba(6, 10, 17, ${Math.min(0.92, this.opacity + 0.14)})`);
+    } else if (this.theme === 'topo') {
+      grad.addColorStop(0, `rgba(26, 38, 36, ${this.opacity * 0.9})`);
+      grad.addColorStop(1, `rgba(14, 24, 24, ${Math.min(0.88, this.opacity + 0.08)})`);
+    } else {
+      // Soft blue-slate mist so crisp Voyager / OSM parks & rivers glow warmly when cleared
+      grad.addColorStop(0, `rgba(26, 36, 48, ${this.opacity})`);
+      grad.addColorStop(1, `rgba(14, 21, 31, ${Math.min(0.88, this.opacity + 0.11)})`);
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
