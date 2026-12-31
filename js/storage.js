@@ -46,8 +46,130 @@ export function createDefaultState() {
     dailyChallengeRoadId: null,
     dailyChallengeDone: false,
     lastPosition: null,      // [lat, lng]
+    settingsModifiedAt: 0,
     settings: { ...DEFAULT_SETTINGS }
   };
+}
+
+const ALLOWED_WEATHER_OVERRIDES = new Set([
+  'live', 'clear', 'drizzle', 'rain', 'heavy_rain', 'thunder', 'snow', 'fog'
+]);
+
+export function sanitizeHexColor(color, fallback = DEFAULT_SETTINGS.roadColor) {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : fallback;
+}
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function safeStringList(val, maxLen = 5000) {
+  if (!Array.isArray(val)) return [];
+  return Array.from(new Set(val.filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 160))).slice(0, maxLen);
+}
+
+export function sanitizeSettings(raw) {
+  const s = raw && typeof raw === 'object' ? raw : {};
+  return {
+    soundEnabled: typeof s.soundEnabled === 'boolean' ? s.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+    hapticsEnabled: typeof s.hapticsEnabled === 'boolean' ? s.hapticsEnabled : DEFAULT_SETTINGS.hapticsEnabled,
+    batterySaverAuto: typeof s.batterySaverAuto === 'boolean' ? s.batterySaverAuto : DEFAULT_SETTINGS.batterySaverAuto,
+    weatherEffects: typeof s.weatherEffects === 'boolean' ? s.weatherEffects : DEFAULT_SETTINGS.weatherEffects,
+    weatherOverride: ALLOWED_WEATHER_OVERRIDES.has(s.weatherOverride) ? s.weatherOverride : DEFAULT_SETTINGS.weatherOverride,
+    fogOpacity: clampNum(s.fogOpacity, 0.15, 0.95, DEFAULT_SETTINGS.fogOpacity),
+    revealRadiusMeters: Math.round(clampNum(s.revealRadiusMeters, 30, 300, DEFAULT_SETTINGS.revealRadiusMeters)),
+    gpsToleranceMeters: Math.round(clampNum(s.gpsToleranceMeters, 6, 40, DEFAULT_SETTINGS.gpsToleranceMeters)),
+    completionThreshold: clampNum(s.completionThreshold, 0.5, 1.0, DEFAULT_SETTINGS.completionThreshold),
+    roadColor: sanitizeHexColor(s.roadColor),
+    units: s.units === 'mi' ? 'mi' : 'km',
+    simSpeed: clampNum(s.simSpeed, 0.3, 4.0, DEFAULT_SETTINGS.simSpeed),
+    followPlayer: typeof s.followPlayer === 'boolean' ? s.followPlayer : DEFAULT_SETTINGS.followPlayer,
+    map3dEnabled: typeof s.map3dEnabled === 'boolean' ? s.map3dEnabled : DEFAULT_SETTINGS.map3dEnabled
+  };
+}
+
+export function sanitizeState(raw) {
+  const base = createDefaultState();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const roadProgress = {};
+  if (raw.roadProgress && typeof raw.roadProgress === 'object' && !Array.isArray(raw.roadProgress)) {
+    let keys = 0;
+    for (const [k, v] of Object.entries(raw.roadProgress)) {
+      if (keys >= 5000) break;
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      if (!Array.isArray(v)) continue;
+      roadProgress[k] = Array.from(new Set(v.filter((n) => Number.isInteger(n) && n >= 0 && n < 100000))).slice(0, 5000);
+      keys++;
+    }
+  }
+
+  const revealedPoints = [];
+  if (Array.isArray(raw.revealedPoints)) {
+    for (const pt of raw.revealedPoints.slice(-4500)) {
+      if (!Array.isArray(pt) || pt.length < 2) continue;
+      const lat = Number(pt[0]);
+      const lng = Number(pt[1]);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      const rad = Math.round(clampNum(pt[2], 15, 500, DEFAULT_SETTINGS.revealRadiusMeters));
+      revealedPoints.push([Number(lat.toFixed(5)), Number(lng.toFixed(5)), rad]);
+    }
+  }
+
+  const lastPosition =
+    Array.isArray(raw.lastPosition) &&
+    raw.lastPosition.length >= 2 &&
+    Number.isFinite(Number(raw.lastPosition[0])) &&
+    Number.isFinite(Number(raw.lastPosition[1])) &&
+    Math.abs(Number(raw.lastPosition[0])) <= 90 &&
+    Math.abs(Number(raw.lastPosition[1])) <= 180
+      ? [Number(raw.lastPosition[0]), Number(raw.lastPosition[1])]
+      : null;
+
+  const safeDateStr = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+
+  return {
+    ...base,
+    version: 1,
+    completedRoads: safeStringList(raw.completedRoads),
+    roadProgress,
+    revealedPoints,
+    discoveredLandmarks: safeStringList(raw.discoveredLandmarks, 500),
+    unlockedAchievements: safeStringList(raw.unlockedAchievements, 500),
+    totalDistanceKm: clampNum(raw.totalDistanceKm, 0, 1000000, 0),
+    xp: Math.round(clampNum(raw.xp, 0, 100000000, 0)),
+    streakDays: Math.round(clampNum(raw.streakDays, 0, 100000, 0)),
+    lastActiveDate: safeDateStr(raw.lastActiveDate),
+    rainRoadCompleted: Boolean(raw.rainRoadCompleted),
+    stormRoadCompleted: Boolean(raw.stormRoadCompleted),
+    nightRoadCompleted: Boolean(raw.nightRoadCompleted),
+    earlyBirdRoadCompleted: Boolean(raw.earlyBirdRoadCompleted),
+    used3dMode: Boolean(raw.used3dMode),
+    dailyChallengesCount: Math.round(clampNum(raw.dailyChallengesCount, 0, 100000, 0)),
+    batterySaverUsed: Boolean(raw.batterySaverUsed),
+    dailyChallengeDate: safeDateStr(raw.dailyChallengeDate),
+    dailyChallengeRoadId: typeof raw.dailyChallengeRoadId === 'string' ? raw.dailyChallengeRoadId.slice(0, 160) : null,
+    dailyChallengeDone: Boolean(raw.dailyChallengeDone),
+    lastPosition,
+    settingsModifiedAt: Math.round(clampNum(raw.settingsModifiedAt, 0, 9999999999999, 0)),
+    settings: sanitizeSettings(raw.settings)
+  };
+}
+
+export function hasProgress(state) {
+  if (!state || typeof state !== 'object') return false;
+  return (
+    (Array.isArray(state.completedRoads) && state.completedRoads.length > 0) ||
+    (Array.isArray(state.revealedPoints) && state.revealedPoints.length > 0) ||
+    (Array.isArray(state.discoveredLandmarks) && state.discoveredLandmarks.length > 0) ||
+    (Array.isArray(state.unlockedAchievements) && state.unlockedAchievements.length > 0) ||
+    (state.roadProgress && Object.keys(state.roadProgress).length > 0) ||
+    (Number(state.xp) || 0) > 0 ||
+    (Number(state.totalDistanceKm) || 0) > 0 ||
+    (Number(state.settingsModifiedAt) || 0) > 0
+  );
 }
 
 export function loadState() {
@@ -55,15 +177,7 @@ export function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createDefaultState();
     const parsed = JSON.parse(raw);
-    const base = createDefaultState();
-    return {
-      ...base,
-      ...parsed,
-      settings: {
-        ...DEFAULT_SETTINGS,
-        ...(parsed.settings || {})
-      }
-    };
+    return sanitizeState(parsed);
   } catch (err) {
     console.warn('Could not load saved state, using defaults:', err);
     return createDefaultState();
@@ -73,7 +187,7 @@ export function loadState() {
 export function saveState(state) {
   try {
     // Keep revealedPoints bounded for snappy performance on mobile
-    if (state.revealedPoints.length > 4500) {
+    if (Array.isArray(state.revealedPoints) && state.revealedPoints.length > 4500) {
       state.revealedPoints = state.revealedPoints.slice(-4500);
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -82,33 +196,30 @@ export function saveState(state) {
   }
 }
 
-export function resetState() {
+export function clearGuestState() {
   try {
     localStorage.removeItem(STORAGE_KEY);
   } catch (_) {}
+}
+
+export function resetState() {
+  clearGuestState();
   return createDefaultState();
 }
 
 export function exportStateJson(state) {
-  return JSON.stringify(state, null, 2);
+  return JSON.stringify(sanitizeState(state), null, 2);
 }
 
 export function importStateJson(jsonString) {
+  if (typeof jsonString !== 'string' || jsonString.length > 5 * 1024 * 1024) {
+    throw new Error('Backup file is invalid or too large (max 5 MB).');
+  }
   const parsed = JSON.parse(jsonString);
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.completedRoads)) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.completedRoads)) {
     throw new Error('Invalid NI Roads backup file.');
   }
-  const base = createDefaultState();
-  const merged = {
-    ...base,
-    ...parsed,
-    settings: {
-      ...DEFAULT_SETTINGS,
-      ...(parsed.settings || {})
-    }
-  };
-  saveState(merged);
-  return merged;
+  return sanitizeState(parsed);
 }
 
 export function getTodayKey() {
