@@ -32,16 +32,21 @@ import { FogOfWar } from './fog.js';
 import { WeatherEngine, WEATHER_MODES } from './weather.js';
 import { SensorManager, bearingBetween, distanceKm } from './sensors.js';
 import {
+  createDefaultState,
   loadState,
-  saveState as _saveState,
-  resetState,
+  saveState as _saveGuestState,
+  clearGuestState,
   exportStateJson,
   importStateJson,
   updateStreak,
-  ensureDailyChallenge
+  ensureDailyChallenge,
+  hasProgress,
+  sanitizeHexColor,
+  sanitizeState
 } from './storage.js';
 import {
   getActiveSession,
+  verifyActiveSession,
   isGuestDismissed,
   dismissAuthAsGuest,
   logoutUser,
@@ -51,25 +56,45 @@ import {
   signUp,
   login,
   resetPasswordWithRecoveryCode,
+  changePassword,
+  regenerateRecoveryCode,
   evaluatePasswordStrength,
   escapeHtml
 } from './auth.js';
 
 // ── State ────────────────────────────────────────────────────────────────────
 let currentSession = getActiveSession();
-let state = loadState();
+let state;
 if (currentSession) {
-  const acctState = loadAccountState(currentSession.userId);
-  if (acctState) {
-    state = mergeStates(acctState, state);
+  const acctRaw = loadAccountState(currentSession.userId);
+  const acctState = acctRaw ? sanitizeState(acctRaw) : null;
+  const guestState = loadState();
+  if (acctState && hasProgress(guestState)) {
+    state = sanitizeState(mergeStates(acctState, guestState));
+    saveAccountState(currentSession.userId, state);
+    clearGuestState();
+  } else if (acctState) {
+    state = acctState;
+    clearGuestState();
+  } else {
+    state = sanitizeState(guestState);
+    saveAccountState(currentSession.userId, state);
+    clearGuestState();
   }
+} else {
+  state = loadState();
 }
 
 function saveState(s) {
-  _saveState(s);
   if (currentSession) {
     saveAccountState(currentSession.userId, s);
+  } else {
+    _saveGuestState(s);
   }
+}
+
+function markSettingsModified() {
+  state.settingsModifiedAt = Date.now();
 }
 
 let ROADS = [...FALLBACK_ROADS];
@@ -349,18 +374,19 @@ function buildRoadPopup(road, thresholdPct = Math.round(getCompletionThreshold()
   const samples = roadSamples.get(road.id) || road.coords;
   const visited = state.roadProgress[road.id] || [];
   const pct = isDone ? 100 : Math.min(99, Math.round((visited.length / Math.max(1, samples.length)) * 100));
+  const safeColor = sanitizeHexColor(state.settings.roadColor);
 
   const div = document.createElement('div');
   div.style.cssText = 'font-family:Inter,sans-serif;min-width:178px;';
   div.innerHTML = `
     <div style="font-size:10.5px;font-weight:700;color:${isDone ? '#dc2626' : '#64748b'};text-transform:uppercase;letter-spacing:0.05em;">
-      ${road.code} · ${road.area}
+      ${escapeHtml(road.code)} · ${escapeHtml(road.area)}
     </div>
-    <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${road.name}</div>
+    <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${escapeHtml(road.name)}</div>
     <div style="font-size:11.5px;color:#475569;margin-bottom:8px;">
-      ${formatDist(road.lengthKm)} · ${isDone ? 'Completed ✓' : `${pct}% (completes at ${thresholdPct}%)`}
+      ${escapeHtml(formatDist(road.lengthKm))} · ${isDone ? 'Completed ✓' : `${pct}% (completes at ${thresholdPct}%)`}
     </div>
-    <button id="popup-drive-btn" style="width:100%;background:${state.settings.roadColor};color:#fff;border:none;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;">
+    <button id="popup-drive-btn" style="width:100%;background:${safeColor};color:#fff;border:none;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;">
       ${isDone ? 'Walk / Drive Again' : 'Simulate Travel'}
     </button>
   `;
@@ -377,11 +403,16 @@ function buildRoadPopup(road, thresholdPct = Math.round(getCompletionThreshold()
 }
 
 function updateRoadStyles() {
-  document.documentElement.style.setProperty('--road-red', state.settings.roadColor);
+  document.documentElement.style.setProperty('--road-red', sanitizeHexColor(state.settings.roadColor));
   renderRoads();
 }
 
 function renderLandmarks() {
+  for (const m of landmarkMarkers.values()) {
+    map.removeLayer(m);
+  }
+  landmarkMarkers.clear();
+
   for (const lm of LOCAL_LANDMARKS) {
     const discovered = state.discoveredLandmarks.includes(lm.id);
     const icon = L.divIcon({
@@ -398,9 +429,9 @@ function renderLandmarks() {
     marker.bindPopup(() => {
       const isFound = state.discoveredLandmarks.includes(lm.id);
       return `<div style="font-family:Inter,sans-serif;max-width:210px;">
-        <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#d97706;">${isFound ? 'Landmark Discovered' : 'Hidden Landmark'} · ${lm.area}</div>
-        <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${isFound ? lm.name : 'Undiscovered Site'}</div>
-        <div style="font-size:11.5px;color:#475569;">${isFound ? lm.fact : 'Travel closer to lift the fog and reveal this local site.'}</div>
+        <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#d97706;">${isFound ? 'Landmark Discovered' : 'Hidden Landmark'} · ${escapeHtml(lm.area)}</div>
+        <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${isFound ? escapeHtml(lm.name) : 'Undiscovered Site'}</div>
+        <div style="font-size:11.5px;color:#475569;">${isFound ? escapeHtml(lm.fact) : 'Travel closer to lift the fog and reveal this local site.'}</div>
       </div>`;
     });
     landmarkMarkers.set(lm.id, marker);
@@ -423,7 +454,7 @@ function syncFogData() {
  * Animated moving explorer character SVG showing exact GPS location & heading.
  */
 function buildCharacterIcon(headingDeg, walking) {
-  const color = state.settings.roadColor || '#ef4444';
+  const color = sanitizeHexColor(state.settings.roadColor, '#ef4444');
   const html = `
     <div class="player-marker-wrap">
       <span class="player-pulse"></span>
@@ -687,13 +718,14 @@ function triggerRoadCelebration(lat, lng) {
 function showToast({ type = 'road', icon = '✓', kicker, title, meta }) {
   const stack = $('toast-stack');
   const el = document.createElement('div');
-  el.className = `toast ${type}`;
+  const safeType = ['road', 'landmark', 'achievement'].includes(type) ? type : 'road';
+  el.className = `toast ${safeType}`;
   el.innerHTML = `
-    <div class="toast-icon">${icon}</div>
+    <div class="toast-icon">${escapeHtml(icon)}</div>
     <div class="toast-body">
-      <div class="toast-kicker">${kicker}</div>
-      <div class="toast-title">${title}</div>
-      ${meta ? `<div class="toast-meta">${meta}</div>` : ''}
+      <div class="toast-kicker">${escapeHtml(kicker)}</div>
+      <div class="toast-title">${escapeHtml(title)}</div>
+      ${meta ? `<div class="toast-meta">${escapeHtml(meta)}</div>` : ''}
     </div>
   `;
   stack.appendChild(el);
@@ -1206,7 +1238,7 @@ function renderStatsTab(body) {
     return `
       <div>
         <div class="county-row-top">
-          <span>${area}</span>
+          <span>${escapeHtml(area)}</span>
           <span style="color:var(--text-muted);font-family:var(--font-mono);font-size:11.5px;">${aDone} / ${aRoads.length}</span>
         </div>
         <div class="county-bar"><div class="county-bar-fill" style="width:${aPct}%"></div></div>
@@ -1226,14 +1258,14 @@ function renderStatsTab(body) {
         <h3>${done} travelled</h3>
         <p>${remaining} road${remaining === 1 ? '' : 's'} left across Ballymena, Broughshane &amp; Ahoghill.</p>
         <p style="margin-top:5px;color:#fca5a5;font-size:11.5px;font-weight:600;">
-          ${next ? `${next.minXp - state.xp} XP to ${next.name}` : 'Max Rank Achieved!'}
+          ${next ? `${next.minXp - state.xp} XP to ${escapeHtml(next.name)}` : 'Max Rank Achieved!'}
         </p>
       </div>
     </div>
 
     <div class="stat-grid">
       <div class="stat-tile">
-        <div class="stat-val">${formatDist(state.totalDistanceKm)}</div>
+        <div class="stat-val">${escapeHtml(formatDist(state.totalDistanceKm))}</div>
         <div class="stat-lbl">Distance Travelled</div>
       </div>
       <div class="stat-tile">
@@ -1254,8 +1286,8 @@ function renderStatsTab(body) {
     <div class="challenge-card">
       <div>
         <div class="challenge-kicker">Daily Street Challenge · +100 Bonus XP</div>
-        <div class="challenge-name">${challengeRoad.name}</div>
-        <div class="challenge-sub">${state.dailyChallengeDone ? 'Completed today ✓' : `${challengeRoad.area} · ${formatDist(challengeRoad.lengthKm)}`}</div>
+        <div class="challenge-name">${escapeHtml(challengeRoad.name)}</div>
+        <div class="challenge-sub">${state.dailyChallengeDone ? 'Completed today ✓' : `${escapeHtml(challengeRoad.area)} · ${escapeHtml(formatDist(challengeRoad.lengthKm))}`}</div>
       </div>
       ${state.dailyChallengeDone ? '' : `<button class="mini-btn accent" id="drive-daily-btn" type="button">Go</button>`}
     </div>` : ''}
@@ -1269,7 +1301,7 @@ function renderStatsTab(body) {
       <button class="mini-btn accent" id="roulette-btn" type="button">Spin</button>
     </div>
 
-    <div class="section-heading">Areas Progress · ${roadSourceLabel}</div>
+    <div class="section-heading">Areas Progress · ${escapeHtml(roadSourceLabel)}</div>
     <div class="county-list">${areaRows}</div>
   `;
 
@@ -1322,12 +1354,12 @@ function renderRoadsTab(body) {
     return `
       <div class="road-item ${isDone ? 'done' : ''}">
         <div style="min-width:0;">
-          <div class="road-title"><span class="road-code">${road.code}</span>${road.name}</div>
-          <div class="road-meta">${road.area} · ${formatDist(road.lengthKm)} · ${isDone ? 'Completed' : 'Unexplored'}</div>
+          <div class="road-title"><span class="road-code">${escapeHtml(road.code)}</span>${escapeHtml(road.name)}</div>
+          <div class="road-meta">${escapeHtml(road.area)} · ${escapeHtml(formatDist(road.lengthKm))} · ${isDone ? 'Completed' : 'Unexplored'}</div>
         </div>
         <div class="road-actions">
-          <button class="mini-btn" data-pan="${road.id}" type="button">View</button>
-          <button class="mini-btn accent" data-drive="${road.id}" type="button">${isDone ? 'Redo' : 'Walk'}</button>
+          <button class="mini-btn" data-pan="${escapeHtml(road.id)}" type="button">View</button>
+          <button class="mini-btn accent" data-drive="${escapeHtml(road.id)}" type="button">${isDone ? 'Redo' : 'Walk'}</button>
         </div>
       </div>`;
   }).join('');
@@ -1341,7 +1373,7 @@ function renderRoadsTab(body) {
     </div>
     <div class="filter-row">
       <button class="chip ${roadsAreaFilter === 'all' ? 'active' : ''}" data-area="all" type="button">All Areas</button>
-      ${AREAS.map((a) => `<button class="chip ${roadsAreaFilter === a ? 'active' : ''}" data-area="${a}" type="button">${a}</button>`).join('')}
+      ${AREAS.map((a) => `<button class="chip ${roadsAreaFilter === a ? 'active' : ''}" data-area="${escapeHtml(a)}" type="button">${escapeHtml(a)}</button>`).join('')}
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;">
       ${listHtml || '<p style="color:var(--text-muted);font-size:13px;">No roads match your filter.</p>'}
@@ -1399,10 +1431,10 @@ function renderAwardsTab(body) {
     return `
       <div class="award-card ${unlocked ? 'unlocked' : ''}">
         <div class="award-top">
-          <div class="award-title">${unlocked ? '✓ ' : ''}${ach.title}</div>
+          <div class="award-title">${unlocked ? '✓ ' : ''}${escapeHtml(ach.title)}</div>
           <div class="award-xp">+${ach.xp} XP</div>
         </div>
-        <div class="award-desc">${ach.desc}</div>
+        <div class="award-desc">${escapeHtml(ach.desc)}</div>
         <div class="county-bar">
           <div class="county-bar-fill" style="width:${pct}%;background:${unlocked ? 'var(--accent-emerald)' : 'var(--road-red)'};"></div>
         </div>
@@ -1417,11 +1449,11 @@ function renderSitesTab(body) {
     return `
       <div class="site-card ${found ? 'discovered' : ''}">
         <div class="award-top">
-          <div class="award-title">${found ? '★ ' : ''}${found ? lm.name : 'Undiscovered Landmark'}</div>
-          <div class="award-xp">${lm.area}</div>
+          <div class="award-title">${found ? '★ ' : ''}${found ? escapeHtml(lm.name) : 'Undiscovered Landmark'}</div>
+          <div class="award-xp">${escapeHtml(lm.area)}</div>
         </div>
-        <div class="award-desc">${found ? lm.fact : 'Travel closer to reveal this hidden local site through the fog.'}</div>
-        <button class="mini-btn" data-lm="${lm.id}" type="button">Show on map</button>
+        <div class="award-desc">${found ? escapeHtml(lm.fact) : 'Travel closer to reveal this hidden local site through the fog.'}</div>
+        <button class="mini-btn" data-lm="${escapeHtml(lm.id)}" type="button">Show on map</button>
       </div>`;
   }).join('');
 
@@ -1442,11 +1474,11 @@ function renderSitesTab(body) {
 function renderSettingsTab(body) {
   const s = state.settings;
   const swatches = ['#ef4444', '#f97316', '#f59e0b', '#10b981'];
-  const weatherOptions = WEATHER_MODES.map((m) => `<option value="${m.id}" ${s.weatherOverride === m.id ? 'selected' : ''}>${m.label}</option>`).join('');
+  const weatherOptions = WEATHER_MODES.map((m) => `<option value="${escapeHtml(m.id)}" ${s.weatherOverride === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('');
 
   const accountHtml = currentSession
     ? `
-      <div class="section-heading">Account</div>
+      <div class="section-heading">Account &amp; Security</div>
       <div class="setting-group">
         <div class="setting-row">
           <div style="min-width:0;">
@@ -1455,6 +1487,30 @@ function renderSettingsTab(body) {
           </div>
           <button class="btn-danger" id="account-logout-btn" type="button">Log Out</button>
         </div>
+
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Password &amp; Recovery Code</div>
+            <div class="setting-sub">Update password or rotate recovery code</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="mini-btn" id="toggle-pw-form-btn" type="button">Change PW</button>
+            <button class="mini-btn" id="toggle-rec-form-btn" type="button">New Code</button>
+          </div>
+        </div>
+
+        <form id="acct-change-pw-form" class="acct-security-form hidden" autocomplete="off">
+          <div id="acct-pw-msg" class="acct-security-msg hidden" role="alert"></div>
+          <input id="acct-curr-pw" type="password" class="search-input" placeholder="Current password" autocomplete="current-password" required />
+          <input id="acct-new-pw" type="password" class="search-input" minlength="8" placeholder="New password (min 8 chars)" autocomplete="new-password" required />
+          <button class="btn-primary" style="justify-content:center;padding:9px 12px;font-size:12px;" id="acct-pw-submit-btn" type="submit">Update Password</button>
+        </form>
+
+        <form id="acct-regen-rec-form" class="acct-security-form hidden" autocomplete="off">
+          <div id="acct-rec-msg" class="acct-security-msg hidden" role="alert"></div>
+          <input id="acct-rec-curr-pw" type="password" class="search-input" placeholder="Confirm current password" autocomplete="current-password" required />
+          <button class="btn-primary" style="justify-content:center;padding:9px 12px;font-size:12px;" id="acct-rec-submit-btn" type="submit">Generate New Recovery Code</button>
+        </form>
       </div>`
     : `
       <div class="section-heading">Account</div>
@@ -1575,7 +1631,7 @@ function renderSettingsTab(body) {
       <div class="setting-row">
         <div class="setting-label">Road Highlight Color</div>
         <div class="color-swatches">
-          ${swatches.map((c) => `<button class="swatch ${s.roadColor === c ? 'active' : ''}" data-color="${c}" style="background:${c}" aria-label="Color ${c}" type="button"></button>`).join('')}
+          ${swatches.map((c) => `<button class="swatch ${s.roadColor === c ? 'active' : ''}" data-color="${escapeHtml(c)}" style="background:${escapeHtml(c)}" aria-label="Color ${escapeHtml(c)}" type="button"></button>`).join('')}
         </div>
       </div>
 
@@ -1609,9 +1665,15 @@ function renderSettingsTab(body) {
   const logoutBtn = body.querySelector('#account-logout-btn');
   if (logoutBtn) {
     logoutBtn.onclick = () => {
+      stopDemoDrive();
       if (currentSession) saveAccountState(currentSession.userId, state);
       logoutUser();
       currentSession = null;
+      // Isolate account state from future guest/other-account sessions
+      clearGuestState();
+      state = createDefaultState();
+      ensureDailyChallenge(state, ROADS);
+      applyStateToUI();
       closeDrawer();
       openAuthGate('login');
       showToast({
@@ -1622,6 +1684,78 @@ function renderSettingsTab(body) {
       });
     };
   }
+
+  const togglePwBtn = body.querySelector('#toggle-pw-form-btn');
+  const toggleRecBtn = body.querySelector('#toggle-rec-form-btn');
+  const pwForm = body.querySelector('#acct-change-pw-form');
+  const recForm = body.querySelector('#acct-regen-rec-form');
+  if (togglePwBtn && pwForm) {
+    togglePwBtn.onclick = () => {
+      pwForm.classList.toggle('hidden');
+      recForm?.classList.add('hidden');
+    };
+  }
+  if (toggleRecBtn && recForm) {
+    toggleRecBtn.onclick = () => {
+      recForm.classList.toggle('hidden');
+      pwForm?.classList.add('hidden');
+    };
+  }
+  if (pwForm && currentSession) {
+    pwForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = body.querySelector('#acct-pw-msg');
+      const btn = body.querySelector('#acct-pw-submit-btn');
+      msg.className = 'acct-security-msg hidden';
+      btn.disabled = true;
+      btn.textContent = 'Updating…';
+      try {
+        currentSession = await changePassword({
+          userId: currentSession.userId,
+          currentPassword: body.querySelector('#acct-curr-pw').value,
+          newPassword: body.querySelector('#acct-new-pw').value
+        });
+        body.querySelector('#acct-curr-pw').value = '';
+        body.querySelector('#acct-new-pw').value = '';
+        msg.textContent = 'Password updated and session refreshed.';
+        msg.className = 'acct-security-msg ok';
+      } catch (err) {
+        msg.textContent = err.message || 'Could not update password.';
+        msg.className = 'acct-security-msg';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Update Password';
+      }
+    };
+  }
+  if (recForm && currentSession) {
+    recForm.onsubmit = async (e) => {
+      e.preventDefault();
+      const msg = body.querySelector('#acct-rec-msg');
+      const btn = body.querySelector('#acct-rec-submit-btn');
+      msg.className = 'acct-security-msg hidden';
+      btn.disabled = true;
+      btn.textContent = 'Generating…';
+      try {
+        const newCode = await regenerateRecoveryCode({
+          userId: currentSession.userId,
+          currentPassword: body.querySelector('#acct-rec-curr-pw').value
+        });
+        body.querySelector('#acct-rec-curr-pw').value = '';
+        recForm.classList.add('hidden');
+        closeDrawer();
+        $('auth-gate')?.classList.remove('hidden');
+        showRecoveryView(newCode);
+      } catch (err) {
+        msg.textContent = err.message || 'Could not generate new recovery code.';
+        msg.className = 'acct-security-msg';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Generate New Recovery Code';
+      }
+    };
+  }
+
   const openAuthBtn = body.querySelector('#account-open-auth-btn');
   if (openAuthBtn) {
     openAuthBtn.onclick = () => {
@@ -1632,11 +1766,13 @@ function renderSettingsTab(body) {
 
   body.querySelector('#opt-threshold').oninput = (e) => {
     s.completionThreshold = parseFloat(e.target.value);
+    markSettingsModified();
     saveState(state);
     renderSettingsTab(body);
   };
   body.querySelector('#opt-tolerance').oninput = (e) => {
     s.gpsToleranceMeters = parseInt(e.target.value, 10);
+    markSettingsModified();
     saveState(state);
     renderSettingsTab(body);
   };
@@ -1644,6 +1780,7 @@ function renderSettingsTab(body) {
     followPlayer = e.target.checked;
     s.followPlayer = followPlayer;
     $('recenter-btn').classList.toggle('active', followPlayer);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#test-chime-btn').onclick = () => {
@@ -1657,60 +1794,71 @@ function renderSettingsTab(body) {
   body.querySelector('#opt-sound').onchange = (e) => {
     s.soundEnabled = e.target.checked;
     soundEngine.setEnabled(s.soundEnabled);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-haptics').onchange = (e) => {
     s.hapticsEnabled = e.target.checked;
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-saver').onchange = (e) => {
     s.batterySaverAuto = e.target.checked;
     sensors.setBatterySaverAuto(s.batterySaverAuto);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-3d').onchange = (e) => {
     s.map3dEnabled = e.target.checked;
     updateMapTilt();
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-weather').onchange = (e) => {
     s.weatherEffects = e.target.checked;
     weather.setEnabled(s.weatherEffects);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-weather-mode').onchange = (e) => {
     s.weatherOverride = e.target.value;
     weather.setOverride(s.weatherOverride);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-fog').oninput = (e) => {
     s.fogOpacity = parseFloat(e.target.value);
     fog.setOpacity(s.fogOpacity);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-radius').oninput = (e) => {
     s.revealRadiusMeters = parseInt(e.target.value, 10);
     fog.setDefaultRadius(s.revealRadiusMeters);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelectorAll('[data-color]').forEach((sw) => {
     sw.onclick = () => {
-      s.roadColor = sw.dataset.color;
+      s.roadColor = sanitizeHexColor(sw.dataset.color);
       updateRoadStyles();
       if (playerMarker) {
         const ll = playerMarker.getLatLng();
         setPlayerMarker(ll.lat, ll.lng, currentHeading, isPlayerMoving);
       }
+      markSettingsModified();
       saveState(state);
       renderSettingsTab(body);
     };
   });
   body.querySelector('#opt-units').onchange = (e) => {
-    s.units = e.target.value;
+    s.units = e.target.value === 'mi' ? 'mi' : 'km';
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#opt-simspeed').oninput = (e) => {
     s.simSpeed = parseFloat(e.target.value);
+    markSettingsModified();
     saveState(state);
   };
   body.querySelector('#refresh-osm-btn').onclick = () => {
@@ -1720,41 +1868,82 @@ function renderSettingsTab(body) {
   };
   body.querySelector('#export-btn').onclick = () => {
     const blob = new Blob([exportStateJson(state)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = 'ballymena-roads-backup.json';
     a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   body.querySelector('#import-btn').onclick = () => body.querySelector('#import-file').click();
   body.querySelector('#import-file').onchange = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      showToast({ type: 'road', icon: '⚠', kicker: 'Import Failed', title: 'File too large (max 5 MB)' });
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       try {
         state = importStateJson(reader.result);
-        updateRoadStyles();
-        syncFogData();
-        updateHudStats();
+        ensureDailyChallenge(state, ROADS);
+        markSettingsModified();
+        saveState(state);
+        applyStateToUI();
         renderSettingsTab(body);
         showToast({ type: 'achievement', icon: '✓', kicker: 'Backup Restored', title: 'Progress imported successfully' });
       } catch (err) {
-        alert(err.message);
+        showToast({ type: 'road', icon: '⚠', kicker: 'Import Failed', title: err.message || 'Invalid backup file' });
+      } finally {
+        e.target.value = '';
       }
     };
     reader.readAsText(file);
   };
   body.querySelector('#reset-btn').onclick = () => {
-    if (!confirm('Reset all Ballymena Roads progress, cleared fog, and achievements?')) return;
+    const label = currentSession
+      ? `Reset all progress for ${currentSession.displayName}?`
+      : 'Reset all Ballymena Roads progress, cleared fog, and achievements?';
+    if (!confirm(label)) return;
     stopDemoDrive();
-    state = resetState();
+    state = createDefaultState();
     ensureDailyChallenge(state, ROADS);
     saveState(state);
-    updateRoadStyles();
-    syncFogData();
-    updateHudStats();
+    applyStateToUI();
     renderSettingsTab(body);
   };
+}
+
+function applyStateToUI() {
+  const s = state.settings;
+  soundEngine.setEnabled(s.soundEnabled);
+  if (weather) {
+    weather.setEnabled(s.weatherEffects);
+    weather.setOverride(s.weatherOverride);
+  }
+  if (sensors) {
+    sensors.setBatterySaverAuto(s.batterySaverAuto);
+  }
+  followPlayer = s.followPlayer !== false;
+  $('recenter-btn')?.classList.toggle('active', followPlayer);
+  if (fog) {
+    fog.setOpacity(s.fogOpacity);
+    fog.setDefaultRadius(s.revealRadiusMeters);
+  }
+  if (map) {
+    updateRoadStyles();
+    renderLandmarks();
+    syncFogData();
+    updateMapTilt();
+    if (playerMarker) {
+      const ll = playerMarker.getLatLng();
+      setPlayerMarker(ll.lat, ll.lng, currentHeading, isPlayerMoving);
+    }
+  }
+  updateHudStats();
+  refreshDrawerIfOpen();
 }
 
 // ── Wire Events ──────────────────────────────────────────────────────────────
@@ -1777,6 +1966,7 @@ function bindEvents() {
   $('tilt-toggle-btn').onclick = () => {
     const next = state.settings.map3dEnabled === false;
     state.settings.map3dEnabled = next;
+    markSettingsModified();
     updateMapTilt();
     saveState(state);
     showToast({
@@ -1792,6 +1982,7 @@ function bindEvents() {
     const idx = WEATHER_MODES.findIndex((m) => m.id === state.settings.weatherOverride);
     const next = WEATHER_MODES[(idx + 1) % WEATHER_MODES.length];
     state.settings.weatherOverride = next.id;
+    markSettingsModified();
     weather.setOverride(next.id);
     saveState(state);
     showToast({ type: 'landmark', icon: '☁', kicker: 'Weather Mode', title: next.label });
@@ -1832,6 +2023,7 @@ function bindEvents() {
   $('recenter-btn').onclick = () => {
     followPlayer = true;
     state.settings.followPlayer = true;
+    markSettingsModified();
     saveState(state);
     $('recenter-btn').classList.add('active');
     if (playerMarker) {
@@ -1855,10 +2047,10 @@ function bindEvents() {
   const demoModal = $('demo-modal');
   const demoList = $('demo-routes-list');
   demoList.innerHTML = DEMO_ROUTES.map((route) => `
-    <button class="demo-route-item" data-demo="${route.id}" type="button">
+    <button class="demo-route-item" data-demo="${escapeHtml(route.id)}" type="button">
       <div>
-        <div class="demo-route-name">${route.name}</div>
-        <div class="demo-route-desc">${route.desc}</div>
+        <div class="demo-route-name">${escapeHtml(route.name)}</div>
+        <div class="demo-route-desc">${escapeHtml(route.desc)}</div>
       </div>
       <span class="demo-route-go">Walk →</span>
     </button>
@@ -1890,6 +2082,13 @@ function bindEvents() {
       closeDrawer();
       demoModal.classList.add('hidden');
       if (batterySaverActive) setBatterySaver(false);
+      // Allow Escape to skip login as guest, but NOT while showing a new recovery code
+      const gate = $('auth-gate');
+      const recView = $('auth-recovery-view');
+      if (gate && !gate.classList.contains('hidden') && recView?.classList.contains('hidden')) {
+        dismissAuthAsGuest();
+        closeAuthGate();
+      }
     }
   });
 }
@@ -1910,6 +2109,7 @@ function showAuthError(msg) {
 function setAuthTab(tab) {
   showAuthError('');
   $('auth-recovery-view')?.classList.add('hidden');
+  $('auth-tabs')?.classList.remove('hidden');
   document.querySelectorAll('.auth-tab').forEach((b) => {
     const active = b.dataset.authTab === tab;
     b.classList.toggle('active', active);
@@ -1927,11 +2127,13 @@ function openAuthGate(tab = 'login') {
 
 function closeAuthGate() {
   $('auth-gate')?.classList.add('hidden');
+  $('auth-tabs')?.classList.remove('hidden');
   showAuthError('');
 }
 
 function showRecoveryView(code) {
   showAuthError('');
+  $('auth-tabs')?.classList.add('hidden');
   $('auth-login-form')?.classList.add('hidden');
   $('auth-signup-form')?.classList.add('hidden');
   $('auth-forgot-form')?.classList.add('hidden');
@@ -1940,15 +2142,28 @@ function showRecoveryView(code) {
 }
 
 function applyAuthenticatedSession(session, isNewAccount = false) {
+  const guestSnapshot = sanitizeState(state);
   currentSession = session;
-  const acctState = loadAccountState(session.userId);
+  const acctRaw = loadAccountState(session.userId);
+  const acctState = acctRaw ? sanitizeState(acctRaw) : null;
+
   // Losslessly merge current guest progress with any saved account progress!
-  state = isNewAccount ? { ...state } : mergeStates(acctState, state);
-  saveState(state);
-  updateRoadStyles();
-  syncFogData();
-  updateHudStats();
-  refreshDrawerIfOpen();
+  if (isNewAccount) {
+    state = acctState ? sanitizeState(mergeStates(acctState, guestSnapshot)) : guestSnapshot;
+  } else if (acctState && hasProgress(guestSnapshot)) {
+    state = sanitizeState(mergeStates(acctState, guestSnapshot));
+  } else if (acctState) {
+    state = acctState;
+  } else {
+    state = guestSnapshot;
+  }
+
+  ensureDailyChallenge(state, ROADS);
+  saveAccountState(session.userId, state);
+  // Clear guest buffer after migrating so future accounts on this device never inherit this user's progress
+  clearGuestState();
+  applyStateToUI();
+
   showToast({
     type: 'achievement',
     icon: '🔒',
@@ -1958,9 +2173,9 @@ function applyAuthenticatedSession(session, isNewAccount = false) {
   });
 }
 
-function updateStrengthUI(inputEl, fillEl, labelEl) {
-  const { score, label } = evaluatePasswordStrength(inputEl.value);
-  const pct = inputEl.value.length === 0 ? 0 : Math.min(100, (score + 1) * 25);
+function updateStrengthUI(inputEl, fillEl, labelEl, emailVal = '') {
+  const { score, label, ok } = evaluatePasswordStrength(inputEl.value, emailVal);
+  const pct = inputEl.value.length === 0 ? 0 : ok ? Math.min(100, (score + 1) * 25) : 18;
   fillEl.style.width = `${pct}%`;
   fillEl.style.background = score >= 3 ? 'var(--accent-emerald)' : score === 2 ? 'var(--accent-amber)' : 'var(--road-red)';
   labelEl.textContent = label;
@@ -1970,9 +2185,9 @@ function bindAuthEvents() {
   const gate = $('auth-gate');
   if (!gate) return;
 
-  // Exit X button — play immediately as Guest
+  // Exit X button — play immediately as Guest (unless already logged in viewing a rotated recovery code)
   $('auth-close-btn').onclick = () => {
-    dismissAuthAsGuest();
+    if (!currentSession) dismissAuthAsGuest();
     closeAuthGate();
   };
 
@@ -1994,16 +2209,23 @@ function bindAuthEvents() {
   });
 
   // Live password strength meters
-  $('signup-password').oninput = () => updateStrengthUI(
+  const refreshSignupStrength = () => updateStrengthUI(
     $('signup-password'),
     $('signup-strength-fill'),
-    $('signup-strength-label')
+    $('signup-strength-label'),
+    $('signup-email').value
   );
-  $('forgot-new-password').oninput = () => updateStrengthUI(
+  $('signup-password').oninput = refreshSignupStrength;
+  $('signup-email').oninput = refreshSignupStrength;
+
+  const refreshForgotStrength = () => updateStrengthUI(
     $('forgot-new-password'),
     $('forgot-strength-fill'),
-    $('forgot-strength-label')
+    $('forgot-strength-label'),
+    $('forgot-email').value
   );
+  $('forgot-new-password').oninput = refreshForgotStrength;
+  $('forgot-email').oninput = refreshForgotStrength;
 
   // Log In submit
   $('auth-login-form').onsubmit = async (e) => {
@@ -2077,7 +2299,7 @@ function bindAuthEvents() {
     }
   };
 
-  // Recovery code copy & continue
+  // Recovery code copy, download & continue
   $('copy-recovery-btn').onclick = async () => {
     const code = $('recovery-code-display').textContent;
     try {
@@ -2087,6 +2309,27 @@ function bindAuthEvents() {
     } catch (_) {
       showAuthError('Select and copy the code above manually.');
     }
+  };
+  $('download-recovery-btn').onclick = () => {
+    const code = $('recovery-code-display').textContent;
+    const acctEmail = currentSession?.email || '';
+    const txt = [
+      'NI Roads 3D — Account Recovery Code',
+      '===================================',
+      acctEmail ? `Account: ${acctEmail}` : '',
+      `Recovery Code: ${code}`,
+      `Saved: ${new Date().toISOString().slice(0, 10)}`,
+      '',
+      'Keep this code private and safe.',
+      'You need it to reset your password if you forget it.'
+    ].filter(Boolean).join('\n');
+    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ni-roads-3d-recovery-code.txt';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   $('recovery-continue-btn').onclick = () => closeAuthGate();
 }
@@ -2155,6 +2398,17 @@ function bootstrap() {
   // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
   if (!currentSession && !isGuestDismissed()) {
     openAuthGate('login');
+  } else if (currentSession) {
+    // Cryptographically verify session token hash (upgrades legacy sessions without logging out)
+    verifyActiveSession().then((verified) => {
+      if (!verified && currentSession) {
+        currentSession = null;
+        state = createDefaultState();
+        ensureDailyChallenge(state, ROADS);
+        applyStateToUI();
+        openAuthGate('login');
+      }
+    });
   }
 
   if ('serviceWorker' in navigator) {

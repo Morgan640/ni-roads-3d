@@ -20,9 +20,26 @@ const LOCKOUT_KEY = 'ni_roads_login_lockout_v1';
 
 const PBKDF2_ITERATIONS = 210000;
 const MAX_FAILED_ATTEMPTS = 5;
-const LOCKOUT_BASE_MS = 30 * 1000; // 30s lockout after 5 failed tries
+const LOCKOUT_BASE_MS = 30 * 1000; // 30s base lockout with exponential backoff after 5 failed tries
+
+const COMMON_WEAK_PASSWORDS = new Set([
+  'password', 'password1', 'password123', '12345678', '123456789', '1234567890',
+  'qwerty123', 'qwertyui', 'letmein1', 'iloveyou', 'admin123', 'welcome1',
+  'football', 'monkey123', 'sunshine', 'princess', 'passw0rd', 'abc12345',
+  'ballymena', 'niroads1', 'niroads123'
+]);
 
 const enc = new TextEncoder();
+
+function assertWebCrypto() {
+  if (
+    typeof crypto === 'undefined' ||
+    !crypto.subtle ||
+    typeof crypto.getRandomValues !== 'function'
+  ) {
+    throw new Error('Secure sign-in requires HTTPS or localhost in this browser.');
+  }
+}
 
 export function escapeHtml(str) {
   return String(str ?? '')
@@ -62,6 +79,16 @@ function randomHex(byteLen = 16) {
   return bytesToHex(arr);
 }
 
+async function sha256Hex(value) {
+  assertWebCrypto();
+  const digest = await crypto.subtle.digest('SHA-256', enc.encode(String(value)));
+  return bytesToHex(new Uint8Array(digest));
+}
+
+function isHexToken(token) {
+  return typeof token === 'string' && /^[0-9a-f]{64}$/i.test(token);
+}
+
 /** Generate a human-readable 16-char recovery code (unambiguous alphabet) */
 export function generateRecoveryCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -83,24 +110,36 @@ export function normalizeEmail(email) {
 }
 
 export function isValidEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizeEmail(email));
+  const clean = normalizeEmail(email);
+  return clean.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
 }
 
-export function evaluatePasswordStrength(pw) {
+export function evaluatePasswordStrength(pw, email = '') {
   const s = String(pw || '');
+  const lower = s.toLowerCase();
+  const cleanEmail = normalizeEmail(email);
+  const localPart = cleanEmail.split('@')[0] || '';
+
+  if (s.length < 8) return { score: 0, label: 'Min 8 characters', ok: false };
+  if (/^(.)\1+$/.test(s)) return { score: 0, label: 'Too repetitive — mix characters', ok: false };
+  if (COMMON_WEAK_PASSWORDS.has(lower)) return { score: 0, label: 'Too common — pick a stronger password', ok: false };
+  if (cleanEmail && (lower === cleanEmail || (localPart.length >= 4 && lower === localPart))) {
+    return { score: 0, label: 'Avoid using your email as password', ok: false };
+  }
+
   let score = 0;
   if (s.length >= 8) score++;
   if (s.length >= 12) score++;
   if (/[a-z]/.test(s) && /[A-Z]/.test(s)) score++;
   if (/\d/.test(s)) score++;
   if (/[^A-Za-z0-9]/.test(s)) score++;
-  if (s.length < 8) return { score: 0, label: 'Min 8 characters', ok: false };
   if (score <= 2) return { score: 1, label: 'Fair', ok: true };
   if (score === 3) return { score: 2, label: 'Good', ok: true };
   return { score: 3, label: 'Strong', ok: true };
 }
 
 async function hashSecret(secret, saltHex) {
+  assertWebCrypto();
   const keyMaterial = await crypto.subtle.importKey(
     'raw',
     enc.encode(secret),
@@ -125,20 +164,29 @@ function loadUsers() {
   try {
     const raw = localStorage.getItem(USERS_KEY);
     const list = raw ? JSON.parse(raw) : [];
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list) ? list.filter((u) => u && typeof u === 'object' && typeof u.id === 'string' && typeof u.email === 'string') : [];
   } catch (_) {
     return [];
   }
 }
 
 function saveUsers(users) {
-  localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  try {
+    localStorage.setItem(USERS_KEY, JSON.stringify(users));
+  } catch (_) {
+    throw new Error('Could not save account on this device (storage full or blocked).');
+  }
 }
 
 function getLockoutState() {
   try {
     const raw = localStorage.getItem(LOCKOUT_KEY);
-    return raw ? JSON.parse(raw) : { attempts: 0, lockUntil: 0 };
+    if (!raw) return { attempts: 0, lockUntil: 0 };
+    const parsed = JSON.parse(raw);
+    return {
+      attempts: Number.isFinite(parsed?.attempts) ? parsed.attempts : 0,
+      lockUntil: Number.isFinite(parsed?.lockUntil) ? parsed.lockUntil : 0
+    };
   } catch (_) {
     return { attempts: 0, lockUntil: 0 };
   }
@@ -165,10 +213,30 @@ function recordFailedAttempt() {
     lockUntil = Date.now() + LOCKOUT_BASE_MS * mult;
   }
   setLockoutState({ attempts, lockUntil });
+  return getLockoutRemainingSec();
 }
 
 function clearFailedAttempts() {
   setLockoutState({ attempts: 0, lockUntil: 0 });
+}
+
+function clearGuestDismissed() {
+  try {
+    sessionStorage.removeItem(GUEST_DISMISSED_KEY);
+  } catch (_) {}
+  try {
+    localStorage.removeItem(GUEST_DISMISSED_KEY);
+  } catch (_) {}
+}
+
+function formatSession(user, token, createdAt) {
+  return {
+    userId: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    token,
+    createdAt
+  };
 }
 
 export function getActiveSession() {
@@ -176,36 +244,83 @@ export function getActiveSession() {
     const raw = localStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const sess = JSON.parse(raw);
-    if (!sess || !sess.userId || !sess.token) return null;
+    if (!sess || typeof sess.userId !== 'string' || !isHexToken(sess.token)) return null;
     const user = loadUsers().find((u) => u.id === sess.userId);
     if (!user) return null;
-    return {
-      userId: user.id,
-      email: user.email,
-      displayName: user.displayName,
-      token: sess.token,
-      createdAt: sess.createdAt
-    };
+    if (typeof user.sessionIssuedAt === 'number' && sess.createdAt !== user.sessionIssuedAt) {
+      return null;
+    }
+    return formatSession(user, sess.token, sess.createdAt);
   } catch (_) {
     return null;
   }
 }
 
-function createSession(user) {
+/**
+ * Cryptographically verify the active session token hash against the stored user record.
+ * Seamlessly upgrades legacy sessions (created before sessionTokenHash existed)
+ * so logged-in users stay logged in.
+ */
+export async function verifyActiveSession() {
+  const sess = getActiveSession();
+  if (!sess) return null;
+  try {
+    const users = loadUsers();
+    const idx = users.findIndex((u) => u.id === sess.userId);
+    if (idx === -1) {
+      logoutUser();
+      return null;
+    }
+    const user = users[idx];
+    const tokenHash = await sha256Hex(sess.token);
+    if (typeof user.sessionTokenHash === 'string' && user.sessionTokenHash.length === 64) {
+      if (!constantTimeEqual(tokenHash, user.sessionTokenHash)) {
+        logoutUser();
+        return null;
+      }
+      return sess;
+    }
+    // Upgrade legacy session from earlier build without logging the user out
+    users[idx] = {
+      ...user,
+      sessionTokenHash: tokenHash,
+      sessionIssuedAt: sess.createdAt
+    };
+    saveUsers(users);
+    return sess;
+  } catch (_) {
+    return sess;
+  }
+}
+
+async function createSession(user, usersList = null) {
+  const token = randomHex(32);
+  const createdAt = Date.now();
+  const tokenHash = await sha256Hex(token);
+
+  const users = usersList || loadUsers();
+  const idx = users.findIndex((u) => u.id === user.id);
+  if (idx !== -1) {
+    users[idx] = {
+      ...users[idx],
+      sessionTokenHash: tokenHash,
+      sessionIssuedAt: createdAt
+    };
+    saveUsers(users);
+  }
+
   const session = {
     userId: user.id,
-    token: randomHex(32),
-    createdAt: Date.now()
+    token,
+    createdAt
   };
-  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-  localStorage.removeItem(GUEST_DISMISSED_KEY);
-  return {
-    userId: user.id,
-    email: user.email,
-    displayName: user.displayName,
-    token: session.token,
-    createdAt: session.createdAt
-  };
+  try {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  } catch (_) {
+    throw new Error('Could not save session on this device (storage full or blocked).');
+  }
+  clearGuestDismissed();
+  return formatSession(user, token, createdAt);
 }
 
 export function isGuestDismissed() {
@@ -224,20 +339,40 @@ export function dismissAuthAsGuest() {
 
 export function logoutUser() {
   try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (raw) {
+      const sess = JSON.parse(raw);
+      if (sess?.userId) {
+        const users = loadUsers();
+        const idx = users.findIndex((u) => u.id === sess.userId);
+        if (idx !== -1) {
+          const updated = { ...users[idx] };
+          delete updated.sessionTokenHash;
+          delete updated.sessionIssuedAt;
+          users[idx] = updated;
+          saveUsers(users);
+        }
+      }
+    }
+  } catch (_) {}
+  try {
     localStorage.removeItem(SESSION_KEY);
   } catch (_) {}
+  clearGuestDismissed();
 }
 
 export function saveAccountState(userId, state) {
-  if (!userId || !state) return;
+  if (!userId || !state) return false;
   try {
     const copy = { ...state };
     if (Array.isArray(copy.revealedPoints) && copy.revealedPoints.length > 4500) {
       copy.revealedPoints = copy.revealedPoints.slice(-4500);
     }
     localStorage.setItem(ACCOUNT_STATE_PREFIX + userId, JSON.stringify(copy));
+    return true;
   } catch (err) {
     console.warn('Could not save account state:', err);
+    return false;
   }
 }
 
@@ -245,66 +380,131 @@ export function loadAccountState(userId) {
   if (!userId) return null;
   try {
     const raw = localStorage.getItem(ACCOUNT_STATE_PREFIX + userId);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
   } catch (_) {
     return null;
   }
 }
 
+function safeStringArray(arr) {
+  if (!Array.isArray(arr)) return [];
+  return arr.filter((v) => typeof v === 'string' && v.length > 0 && v.length <= 160);
+}
+
 /**
  * Losslessly merge two exploration states (e.g. Guest progress + Account progress)
- * so logging in or signing up NEVER loses any explored road, landmark, or achievement.
+ * so logging in or signing up NEVER loses any explored road, landmark, or achievement,
+ * while preventing blank guest defaults from overwriting saved account settings.
  */
 export function mergeStates(accountState, guestState) {
-  if (!accountState) return guestState;
-  if (!guestState) return accountState;
+  if (!accountState || typeof accountState !== 'object') return guestState;
+  if (!guestState || typeof guestState !== 'object') return accountState;
 
-  const union = (a = [], b = []) => Array.from(new Set([...a, ...b]));
+  const union = (a, b) => Array.from(new Set([...safeStringArray(a), ...safeStringArray(b)]));
 
   // Merge roadProgress index arrays per road ID
-  const roadProgress = { ...(accountState.roadProgress || {}) };
-  for (const [roadId, indices] of Object.entries(guestState.roadProgress || {})) {
-    roadProgress[roadId] = union(roadProgress[roadId] || [], indices || []);
-  }
+  const roadProgress = Object.create(null);
+  const mergeProgressMap = (src) => {
+    if (!src || typeof src !== 'object') return;
+    for (const [roadId, indices] of Object.entries(src)) {
+      if (roadId === '__proto__' || roadId === 'constructor' || roadId === 'prototype') continue;
+      if (!Array.isArray(indices)) continue;
+      const clean = indices.filter((n) => Number.isInteger(n) && n >= 0 && n < 100000);
+      const prev = roadProgress[roadId] || [];
+      roadProgress[roadId] = Array.from(new Set([...prev, ...clean]));
+    }
+  };
+  mergeProgressMap(accountState.roadProgress);
+  mergeProgressMap(guestState.roadProgress);
 
-  // Dedupe revealedPoints roughly to 5 decimals
+  // Dedupe valid revealedPoints to 5 decimals
   const seenPts = new Set();
   const revealedPoints = [];
-  for (const pt of [...(accountState.revealedPoints || []), ...(guestState.revealedPoints || [])]) {
-    const key = `${Number(pt[0]).toFixed(4)},${Number(pt[1]).toFixed(4)}`;
+  const allPts = [
+    ...(Array.isArray(accountState.revealedPoints) ? accountState.revealedPoints : []),
+    ...(Array.isArray(guestState.revealedPoints) ? guestState.revealedPoints : [])
+  ];
+  for (const pt of allPts) {
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const lat = Number(pt[0]);
+    const lng = Number(pt[1]);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+    const rad = Number.isFinite(Number(pt[2])) ? Number(pt[2]) : 75;
+    const key = `${lat.toFixed(5)},${lng.toFixed(5)}`;
     if (!seenPts.has(key)) {
       seenPts.add(key);
-      revealedPoints.push(pt);
+      revealedPoints.push([lat, lng, rad]);
     }
   }
 
+  // Pick latest daily challenge metadata without losing completion status
+  const acctDate = typeof accountState.dailyChallengeDate === 'string' ? accountState.dailyChallengeDate : '';
+  const guestDate = typeof guestState.dailyChallengeDate === 'string' ? guestState.dailyChallengeDate : '';
+  let dailyChallengeDate = acctDate || guestDate || null;
+  let dailyChallengeRoadId = accountState.dailyChallengeRoadId || guestState.dailyChallengeRoadId || null;
+  let dailyChallengeDone = Boolean(accountState.dailyChallengeDone || guestState.dailyChallengeDone);
+  if (acctDate && guestDate && acctDate !== guestDate) {
+    if (acctDate > guestDate) {
+      dailyChallengeDate = acctDate;
+      dailyChallengeRoadId = accountState.dailyChallengeRoadId;
+      dailyChallengeDone = Boolean(accountState.dailyChallengeDone);
+    } else {
+      dailyChallengeDate = guestDate;
+      dailyChallengeRoadId = guestState.dailyChallengeRoadId;
+      dailyChallengeDone = Boolean(guestState.dailyChallengeDone);
+    }
+  }
+
+  // Keep latest active date for streak continuity
+  const acctActive = typeof accountState.lastActiveDate === 'string' ? accountState.lastActiveDate : '';
+  const guestActive = typeof guestState.lastActiveDate === 'string' ? guestState.lastActiveDate : '';
+  const lastActiveDate = acctActive >= guestActive ? (acctActive || null) : (guestActive || null);
+
+  // Only let guest settings override account settings if guest actually modified them more recently
+  const acctSettingsTs = Number(accountState.settingsModifiedAt) || 0;
+  const guestSettingsTs = Number(guestState.settingsModifiedAt) || 0;
+  const preferGuestSettings = guestSettingsTs > acctSettingsTs;
+  const settings = preferGuestSettings
+    ? { ...(accountState.settings || {}), ...(guestState.settings || {}) }
+    : { ...(guestState.settings || {}), ...(accountState.settings || {}) };
+  const settingsModifiedAt = Math.max(acctSettingsTs, guestSettingsTs);
+
+  const isValidPos = (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]));
+  const lastPosition = isValidPos(guestState.lastPosition)
+    ? [Number(guestState.lastPosition[0]), Number(guestState.lastPosition[1])]
+    : (isValidPos(accountState.lastPosition) ? [Number(accountState.lastPosition[0]), Number(accountState.lastPosition[1])] : null);
+
   return {
     ...accountState,
-    ...guestState,
     completedRoads: union(accountState.completedRoads, guestState.completedRoads),
     discoveredLandmarks: union(accountState.discoveredLandmarks, guestState.discoveredLandmarks),
     unlockedAchievements: union(accountState.unlockedAchievements, guestState.unlockedAchievements),
-    roadProgress,
+    roadProgress: { ...roadProgress },
     revealedPoints: revealedPoints.slice(-4500),
-    totalDistanceKm: Math.max(accountState.totalDistanceKm || 0, guestState.totalDistanceKm || 0),
-    xp: Math.max(accountState.xp || 0, guestState.xp || 0),
-    streakDays: Math.max(accountState.streakDays || 0, guestState.streakDays || 0),
-    dailyChallengesCount: Math.max(accountState.dailyChallengesCount || 0, guestState.dailyChallengesCount || 0),
+    totalDistanceKm: Math.max(Number(accountState.totalDistanceKm) || 0, Number(guestState.totalDistanceKm) || 0),
+    xp: Math.max(Number(accountState.xp) || 0, Number(guestState.xp) || 0),
+    streakDays: Math.max(Number(accountState.streakDays) || 0, Number(guestState.streakDays) || 0),
+    lastActiveDate,
+    dailyChallengesCount: Math.max(Number(accountState.dailyChallengesCount) || 0, Number(guestState.dailyChallengesCount) || 0),
+    dailyChallengeDate,
+    dailyChallengeRoadId,
+    dailyChallengeDone,
     rainRoadCompleted: Boolean(accountState.rainRoadCompleted || guestState.rainRoadCompleted),
     stormRoadCompleted: Boolean(accountState.stormRoadCompleted || guestState.stormRoadCompleted),
     nightRoadCompleted: Boolean(accountState.nightRoadCompleted || guestState.nightRoadCompleted),
     earlyBirdRoadCompleted: Boolean(accountState.earlyBirdRoadCompleted || guestState.earlyBirdRoadCompleted),
     used3dMode: Boolean(accountState.used3dMode || guestState.used3dMode),
     batterySaverUsed: Boolean(accountState.batterySaverUsed || guestState.batterySaverUsed),
-    lastPosition: guestState.lastPosition || accountState.lastPosition,
-    settings: {
-      ...(accountState.settings || {}),
-      ...(guestState.settings || {})
-    }
+    lastPosition,
+    settings,
+    settingsModifiedAt
   };
 }
 
 export async function signUp({ displayName, email, password }) {
+  assertWebCrypto();
   const cleanEmail = normalizeEmail(email);
   const cleanName = String(displayName || '').trim().slice(0, 32);
 
@@ -314,9 +514,11 @@ export async function signUp({ displayName, email, password }) {
   if (!isValidEmail(cleanEmail)) {
     throw new Error('Please enter a valid email address.');
   }
-  const strength = evaluatePasswordStrength(password);
+  const strength = evaluatePasswordStrength(password, cleanEmail);
   if (!strength.ok) {
-    throw new Error('Password must be at least 8 characters long.');
+    throw new Error(strength.label === 'Min 8 characters'
+      ? 'Password must be at least 8 characters long.'
+      : strength.label);
   }
 
   const users = loadUsers();
@@ -346,11 +548,12 @@ export async function signUp({ displayName, email, password }) {
   saveUsers(users);
   clearFailedAttempts();
 
-  const session = createSession(user);
+  const session = await createSession(user, users);
   return { session, recoveryCode };
 }
 
 export async function login({ email, password }) {
+  assertWebCrypto();
   const waitSec = getLockoutRemainingSec();
   if (waitSec > 0) {
     throw new Error(`Too many failed attempts. Please wait ${waitSec}s before trying again.`);
@@ -364,16 +567,18 @@ export async function login({ email, password }) {
   const users = loadUsers();
   const user = users.find((u) => u.email === cleanEmail);
   if (!user) {
-    recordFailedAttempt();
+    const rem = recordFailedAttempt();
     // Run a dummy hash so timing matches an existing account
     await hashSecret(password, randomHex(16));
+    if (rem > 0) {
+      throw new Error(`Too many failed attempts. Please wait ${rem}s before trying again.`);
+    }
     throw new Error('Incorrect email or password.');
   }
 
   const computed = await hashSecret(password, user.salt);
   if (!constantTimeEqual(computed, user.passwordHash)) {
-    recordFailedAttempt();
-    const rem = getLockoutRemainingSec();
+    const rem = recordFailedAttempt();
     if (rem > 0) {
       throw new Error(`Too many failed attempts. Account locked for ${rem}s.`);
     }
@@ -381,10 +586,11 @@ export async function login({ email, password }) {
   }
 
   clearFailedAttempts();
-  return createSession(user);
+  return createSession(user, users);
 }
 
 export async function resetPasswordWithRecoveryCode({ email, recoveryCode, newPassword }) {
+  assertWebCrypto();
   const waitSec = getLockoutRemainingSec();
   if (waitSec > 0) {
     throw new Error(`Too many failed attempts. Please wait ${waitSec}s before trying again.`);
@@ -395,30 +601,38 @@ export async function resetPasswordWithRecoveryCode({ email, recoveryCode, newPa
   if (!isValidEmail(cleanEmail)) {
     throw new Error('Please enter a valid email address.');
   }
-  if (cleanCode.length < 16) {
+  if (cleanCode.length !== 16) {
     throw new Error('Please enter your full 16-character Recovery Code.');
   }
-  const strength = evaluatePasswordStrength(newPassword);
+  const strength = evaluatePasswordStrength(newPassword, cleanEmail);
   if (!strength.ok) {
-    throw new Error('New password must be at least 8 characters long.');
+    throw new Error(strength.label === 'Min 8 characters'
+      ? 'New password must be at least 8 characters long.'
+      : strength.label);
   }
 
   const users = loadUsers();
   const idx = users.findIndex((u) => u.email === cleanEmail);
   if (idx === -1) {
-    recordFailedAttempt();
+    const rem = recordFailedAttempt();
     await hashSecret(cleanCode, randomHex(16));
+    if (rem > 0) {
+      throw new Error(`Too many failed attempts. Please wait ${rem}s before trying again.`);
+    }
     throw new Error('Email or recovery code did not match.');
   }
 
   const user = users[idx];
   const computedCode = await hashSecret(cleanCode, user.recoverySalt);
   if (!constantTimeEqual(computedCode, user.recoveryHash)) {
-    recordFailedAttempt();
+    const rem = recordFailedAttempt();
+    if (rem > 0) {
+      throw new Error(`Too many failed attempts. Account locked for ${rem}s.`);
+    }
     throw new Error('Email or recovery code did not match.');
   }
 
-  // Rotate BOTH password salt/hash AND recovery code salt/hash!
+  // Rotate BOTH password salt/hash AND recovery code salt/hash, plus session token!
   const newSalt = randomHex(16);
   const newPasswordHash = await hashSecret(newPassword, newSalt);
   const newRecoveryCode = generateRecoveryCode();
@@ -436,6 +650,92 @@ export async function resetPasswordWithRecoveryCode({ email, recoveryCode, newPa
   saveUsers(users);
   clearFailedAttempts();
 
-  const session = createSession(users[idx]);
+  const session = await createSession(users[idx], users);
   return { session, newRecoveryCode };
+}
+
+export async function changePassword({ userId, currentPassword, newPassword }) {
+  assertWebCrypto();
+  const waitSec = getLockoutRemainingSec();
+  if (waitSec > 0) {
+    throw new Error(`Too many failed attempts. Please wait ${waitSec}s before trying again.`);
+  }
+  if (!userId || !currentPassword) {
+    throw new Error('Please enter your current password.');
+  }
+
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx === -1) throw new Error('Account not found.');
+  const user = users[idx];
+
+  const strength = evaluatePasswordStrength(newPassword, user.email);
+  if (!strength.ok) {
+    throw new Error(strength.label === 'Min 8 characters'
+      ? 'New password must be at least 8 characters long.'
+      : strength.label);
+  }
+
+  const computed = await hashSecret(currentPassword, user.salt);
+  if (!constantTimeEqual(computed, user.passwordHash)) {
+    const rem = recordFailedAttempt();
+    if (rem > 0) {
+      throw new Error(`Too many failed attempts. Account locked for ${rem}s.`);
+    }
+    throw new Error('Current password is incorrect.');
+  }
+
+  const newSalt = randomHex(16);
+  const newPasswordHash = await hashSecret(newPassword, newSalt);
+  users[idx] = {
+    ...user,
+    salt: newSalt,
+    passwordHash: newPasswordHash,
+    passwordChangedAt: Date.now()
+  };
+  saveUsers(users);
+  clearFailedAttempts();
+
+  // Rotate session token so any older copied token becomes invalid
+  return createSession(users[idx], users);
+}
+
+export async function regenerateRecoveryCode({ userId, currentPassword }) {
+  assertWebCrypto();
+  const waitSec = getLockoutRemainingSec();
+  if (waitSec > 0) {
+    throw new Error(`Too many failed attempts. Please wait ${waitSec}s before trying again.`);
+  }
+  if (!userId || !currentPassword) {
+    throw new Error('Please enter your current password.');
+  }
+
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx === -1) throw new Error('Account not found.');
+  const user = users[idx];
+
+  const computed = await hashSecret(currentPassword, user.salt);
+  if (!constantTimeEqual(computed, user.passwordHash)) {
+    const rem = recordFailedAttempt();
+    if (rem > 0) {
+      throw new Error(`Too many failed attempts. Account locked for ${rem}s.`);
+    }
+    throw new Error('Current password is incorrect.');
+  }
+
+  const newRecoveryCode = generateRecoveryCode();
+  const newRecoverySalt = randomHex(16);
+  const newRecoveryHash = await hashSecret(normalizeRecoveryCode(newRecoveryCode), newRecoverySalt);
+
+  users[idx] = {
+    ...user,
+    recoverySalt: newRecoverySalt,
+    recoveryHash: newRecoveryHash,
+    recoveryRotatedAt: Date.now()
+  };
+  saveUsers(users);
+  clearFailedAttempts();
+
+  return newRecoveryCode;
 }

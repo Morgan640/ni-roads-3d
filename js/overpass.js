@@ -87,17 +87,20 @@ function processOverpassElements(elements) {
   for (const el of elements) {
     if (el.type !== 'way' || !el.geometry || el.geometry.length < 2) continue;
     const tags = el.tags || {};
-    const name = (tags.name || '').trim();
+    const name = String(tags.name || '').trim().slice(0, 120);
     if (!name) continue;
 
     // Skip private driveways & car park aisles, keep all named estate streets & lanes
     if (tags.service === 'parking_aisle' || tags.service === 'driveway') continue;
     if (tags.access === 'private' && tags.highway === 'service') continue;
 
-    const coords = el.geometry.map((pt) => [
-      Number(pt.lat.toFixed(5)),
-      Number(pt.lon.toFixed(5))
-    ]);
+    const coords = el.geometry
+      .filter((pt) => pt && Number.isFinite(Number(pt.lat)) && Number.isFinite(Number(pt.lon)))
+      .map((pt) => [
+        Number(Number(pt.lat).toFixed(5)),
+        Number(Number(pt.lon).toFixed(5))
+      ]);
+    if (coords.length < 2) continue;
 
     const mid = coords[Math.floor(coords.length / 2)];
     const area = classifyArea(mid[0], mid[1]);
