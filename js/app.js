@@ -41,7 +41,7 @@ import {
 import { soundEngine } from './audio.js';
 import { FogOfWar } from './fog.js';
 import { WeatherEngine, WEATHER_MODES } from './weather.js';
-import { SensorManager, bearingBetween, distanceKm } from './sensors.js';
+import { SensorManager, SpeedSafetyMonitor, bearingBetween, distanceKm } from './sensors.js';
 import {
   createDefaultState,
   loadState,
@@ -1075,7 +1075,7 @@ function completeRoad(road, celebrationCoords = null) {
   refreshDrawerIfOpen();
 }
 
-function processPositionMatch(lat, lng, speedKmh = 0) {
+function processPositionMatch(lat, lng, speedKmh = null) {
   ensureTodayCounters();
   if (state.lastPosition) {
     const stepKm = distanceKm(state.lastPosition, [lat, lng]);
@@ -1155,13 +1155,13 @@ function processPositionMatch(lat, lng, speedKmh = 0) {
   }
 
   const speedEl = $('speed-chip');
-  if (speedKmh > 0.5) {
+  if (typeof speedKmh === 'number' && Number.isFinite(speedKmh) && speedKmh > 0.5) {
     const val = state.settings.units === 'mi'
       ? `${(speedKmh * 0.621371).toFixed(1)} mph`
       : `${speedKmh.toFixed(1)} km/h`;
     speedEl.textContent = val;
     speedEl.classList.remove('hidden');
-  } else {
+  } else if (speedKmh !== null) {
     speedEl.classList.add('hidden');
   }
 
@@ -2490,6 +2490,7 @@ function bindEvents() {
     const btnText = $('gps-btn-text');
     if (sensors.watchId !== null) {
       sensors.stopGps();
+      speedMonitor?.reset();
       $('gps-btn').classList.remove('active');
       if (btnText) btnText.textContent = 'Start Walk';
       $('status-dot').className = 'status-dot idle';
@@ -2506,6 +2507,21 @@ function bindEvents() {
       $('active-road-name').textContent = 'Finding your GPS signal…';
     }
   };
+
+  // Safety speed-warning "I'm a Passenger" dismissal
+  const passengerBtn = $('passenger-dismiss-btn');
+  if (passengerBtn) {
+    passengerBtn.onclick = () => {
+      speedMonitor?.dismissAsPassenger();
+      showToast({
+        type: 'landmark',
+        icon: '🛡️',
+        kicker: 'Passenger Mode',
+        title: 'Warning dismissed for this session',
+        meta: 'Re-arms automatically if you drop below 5 mph'
+      });
+    };
+  }
 
   // Recenter & lock onto player character (auto-follow toggle)
   $('recenter-btn').onclick = () => {
@@ -2533,6 +2549,8 @@ function bindEvents() {
 
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      // Do not allow Escape to bypass the active safety speed-warning modal
+      if (speedMonitor?.modalVisible) return;
       closeDrawer();
       if (batterySaverActive) setBatterySaver(false);
       // Allow Escape to skip login as guest, but NOT while showing a new recovery code
@@ -2544,6 +2562,59 @@ function bindEvents() {
       }
     }
   });
+}
+
+// ── Safety Speed-Warning Modal Controller ────────────────────────────────────
+let speedMonitor = null;
+
+function formatSpeedWarningPill(speedMs) {
+  if (typeof speedMs !== 'number' || !Number.isFinite(speedMs) || speedMs < 0) return '-- mph';
+  const mph = Math.round(speedMs * 2.23694);
+  const kmh = Math.round(speedMs * 3.6);
+  return `${mph} mph · ${kmh} km/h`;
+}
+
+function updateSpeedWarningReadout(speedMs) {
+  const pill = $('speed-warning-live');
+  if (pill && typeof speedMs === 'number' && Number.isFinite(speedMs) && speedMs >= 0) {
+    pill.textContent = formatSpeedWarningPill(speedMs);
+  }
+}
+
+function setSpeedWarningModal(visible, speedMs = null) {
+  const modal = $('speed-warning-modal');
+  const shell = $('app-shell');
+  if (!modal || !shell) return;
+
+  const lockTargets = [
+    $('map-stage'),
+    document.querySelector('.hud-top'),
+    document.querySelector('.hud-right'),
+    document.querySelector('.hud-bottom'),
+    $('menu-drawer')
+  ];
+
+  if (visible) {
+    closeDrawer();
+    map?.closePopup?.();
+    updateSpeedWarningReadout(speedMs);
+    modal.classList.remove('hidden');
+    shell.classList.add('speed-locked');
+    lockTargets.forEach((el) => {
+      if (!el) return;
+      el.setAttribute('inert', '');
+      el.setAttribute('aria-hidden', 'true');
+    });
+    $('passenger-dismiss-btn')?.focus();
+  } else {
+    modal.classList.add('hidden');
+    shell.classList.remove('speed-locked');
+    lockTargets.forEach((el) => {
+      if (!el) return;
+      el.removeAttribute('inert');
+      el.removeAttribute('aria-hidden');
+    });
+  }
 }
 
 // ── Home / Welcome Auth Gate Controller ──────────────────────────────────────
@@ -2802,6 +2873,10 @@ function bootstrap() {
   // Fetch live weather for Ballymena, Co. Antrim
   weather.fetchLiveWeather(AREA_CENTER[0], AREA_CENTER[1]);
 
+  speedMonitor = new SpeedSafetyMonitor({
+    onChange: ({ visible, speedMs }) => setSpeedWarningModal(visible, speedMs)
+  });
+
   sensors = new SensorManager({
     onPosition: (pos) => {
       if (typeof pos.heading === 'number' && !Number.isNaN(pos.heading) && !sensors.hasDeviceHeading) {
@@ -2809,7 +2884,12 @@ function bootstrap() {
       } else if (state.lastPosition && distanceKm(state.lastPosition, [pos.lat, pos.lng]) > 0.004) {
         updateCompass(bearingBetween(state.lastPosition, [pos.lat, pos.lng]));
       }
-      const moving = pos.speedKmh > 1.2;
+      // Feed raw speedMs into safety monitor (ignores null/invalid values gracefully)
+      speedMonitor.update(pos.speedMs, pos.timestamp);
+      if (speedMonitor.modalVisible && typeof pos.speedMs === 'number') {
+        updateSpeedWarningReadout(pos.speedMs);
+      }
+      const moving = typeof pos.speedKmh === 'number' && Number.isFinite(pos.speedKmh) && pos.speedKmh > 1.2;
       if (moving) markCharacterMoving();
       setPlayerMarker(pos.lat, pos.lng, currentHeading, moving || isPlayerMoving, pos.accuracy);
       if (followPlayer) {
