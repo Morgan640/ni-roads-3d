@@ -5,6 +5,7 @@
  */
 
 import { DEFAULT_CHARACTER, sanitizeCharacter } from './data/wardrobe.js';
+import { PET_IDS } from './data/pets.js';
 import { DEFAULT_ITEMS, DEFAULT_BUFFS, sanitizeItems, sanitizeBuffs } from './items.js';
 
 const STORAGE_KEY = 'ballymena_roads_state_v3';
@@ -38,6 +39,8 @@ export function createDefaultState() {
     landmarkClaims: {},      // { [landmarkId]: lastClaimTimestampMs }
     unlockedAchievements: [],// array of achievement IDs
     unlockedGear: ['hat:cap', 'shirt:trail_red', 'shoes:everyday'],
+    unlockedPets: [],        // array of unlocked travel pet IDs
+    equippedPet: null,       // null | 'dog' | 'cat' | 'rabbit' | 'chicken' | 'horse'
     character: { ...DEFAULT_CHARACTER },
     items: { ...DEFAULT_ITEMS },
     activeBuffs: { ...DEFAULT_BUFFS },
@@ -185,6 +188,8 @@ export function sanitizeState(raw) {
     landmarkClaims,
     unlockedAchievements: safeStringList(raw.unlockedAchievements, 500),
     unlockedGear,
+    unlockedPets: safeStringList(raw.unlockedPets, 30).filter((id) => PET_IDS.has(id)),
+    equippedPet: typeof raw.equippedPet === 'string' && PET_IDS.has(raw.equippedPet) ? raw.equippedPet : null,
     character: sanitizeCharacter(raw.character),
     items: sanitizeItems(raw.items),
     activeBuffs: sanitizeBuffs(raw.activeBuffs),

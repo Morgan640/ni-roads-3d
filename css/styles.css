@@ -4369,5 +4369,421 @@ body.eco-mode .drive-card {
   cursor: default;
 }
 
+/* ── Walking Travel Pet Companion (beside player in 3D & 2D) ────────────── */
+.screen-pet-companion {
+  position: absolute;
+  left: 44px;
+  bottom: -4px;
+  width: 58px;
+  height: 58px;
+  pointer-events: none;
+  transform-origin: 50% 88%;
+  filter: drop-shadow(0 6px 8px rgba(4, 10, 28, 0.45));
+  animation: petIdleBob 2.4s ease-in-out infinite;
+}
+
+.screen-pet-companion.walking {
+  animation: petWalkTrotting 0.56s ease-in-out infinite;
+}
+
+.screen-pet-companion.hidden {
+  display: none;
+}
+
+.marker-pet-companion {
+  position: absolute;
+  right: -24px;
+  bottom: 2px;
+  width: 30px;
+  height: 30px;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgba(4, 10, 28, 0.45));
+  animation: petIdleBob 2.4s ease-in-out infinite;
+}
+
+.marker-pet-companion.walking {
+  animation: petWalkTrotting 0.56s ease-in-out infinite;
+}
+
+@keyframes petIdleBob {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.02); }
+}
+
+@keyframes petWalkTrotting {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-6px) rotate(3deg); }
+}
+
+/* ── Explorer Level, XP & Travel Pets Full-Screen Pop-up ─────────────────── */
+.profile-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9150;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 25%, rgba(15, 29, 58, 0.90), rgba(4, 8, 18, 0.95));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.profile-modal-overlay.hidden {
+  display: none;
+}
+
+.profile-modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 400px;
+  max-height: 88vh;
+  overflow-y: auto;
+  background: linear-gradient(168deg, rgba(22, 34, 62, 0.98), rgba(11, 18, 36, 0.99));
+  border: 1px solid rgba(148, 197, 255, 0.28);
+  border-radius: 26px;
+  padding: 24px 20px 20px;
+  box-shadow: 0 26px 64px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+}
+
+.profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding-right: 36px;
+}
+
+.profile-avatar-ring {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.35), rgba(30, 58, 138, 0.65));
+  border: 2px solid rgba(125, 211, 252, 0.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 0 20px rgba(56, 189, 248, 0.25);
+}
+
+.profile-level-kicker {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #38bdf8;
+}
+
+.profile-level-big {
+  font-size: 28px;
+  font-weight: 900;
+  line-height: 1.05;
+  color: #ffffff;
+  margin: 2px 0;
+}
+
+.profile-rank-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #cbd5e1;
+}
+
+.profile-xp-box {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 16px;
+  padding: 13px 14px;
+  margin-bottom: 16px;
+}
+
+.profile-xp-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.profile-xp-total {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 800;
+  color: #fde047;
+}
+
+.profile-xp-next {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.profile-xp-track {
+  width: 100%;
+  height: 13px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+.profile-xp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #818cf8, #facc15);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
+  transition: width 0.35s ease;
+}
+
+/* Center Travel Pet Slot (+ button or equipped pet) */
+.profile-pet-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 18px 0;
+}
+
+.profile-pet-slot-btn {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 2.5px dashed rgba(125, 211, 252, 0.65);
+  background: radial-gradient(circle at 35% 30%, rgba(56, 189, 248, 0.2), rgba(15, 23, 42, 0.85));
+  color: #e0f2fe;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.15s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  box-shadow: 0 8px 26px rgba(14, 165, 233, 0.22);
+}
+
+.profile-pet-slot-btn.has-pet {
+  border-style: solid;
+  border-color: rgba(52, 211, 153, 0.85);
+  background: radial-gradient(circle at 35% 30%, rgba(16, 185, 129, 0.24), rgba(15, 23, 42, 0.88));
+  box-shadow: 0 8px 28px rgba(16, 185, 129, 0.32);
+}
+
+.profile-pet-slot-btn:active {
+  transform: scale(0.95);
+}
+
+.profile-pet-plus {
+  font-size: 44px;
+  font-weight: 300;
+  line-height: 1;
+  color: #7dd3fc;
+}
+
+.profile-pet-label {
+  margin-top: 9px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.profile-pet-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.profile-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.profile-mini-stat {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  padding: 9px 6px;
+  text-align: center;
+}
+
+.profile-mini-val {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.profile-mini-lbl {
+  font-size: 10.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.profile-stats-link {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* Travel Pets Picker View */
+.pets-picker-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-right: 36px;
+}
+
+.pets-back-btn {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.pets-picker-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.pets-picker-sub {
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.pets-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pet-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.pet-card.unlocked {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.pet-card.equipped {
+  border-color: rgba(52, 211, 153, 0.75);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(15, 23, 42, 0.85));
+}
+
+.pet-art-wrap {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pet-card.locked .pet-art-wrap svg {
+  filter: grayscale(0.85) brightness(0.65);
+  opacity: 0.75;
+}
+
+.pet-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.pet-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.pet-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.pet-species-tag {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #cbd5e1;
+}
+
+.pet-req {
+  font-size: 11.5px;
+  color: #94a3b8;
+  margin-top: 2px;
+}
+
+.pet-prog-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  margin-top: 5px;
+}
+
+.pet-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #34d399);
+}
+
+.pet-prog-text {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: #94a3b8;
+  margin-top: 3px;
+}
+
+.pet-action-btn {
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 0;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  flex-shrink: 0;
+  color: #fff;
+  background: linear-gradient(135deg, #10b981, #0ea5e9);
+}
+
+.pet-action-btn.is-equipped {
+  background: rgba(239, 68, 68, 0.22);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.pet-action-btn:disabled {
+  background: rgba(255, 255, 255, 0.08);
+  color: #64748b;
+  cursor: not-allowed;
+}
+
 
 
