@@ -1,10 +1,16 @@
 /**
- * Offline Asset Pack Downloader.
- * Pre-caches app shell files + surrounding map tiles into Cache Storage so
- * walking outdoors uses far less cellular radio & battery.
+ * 20-Mile Offline Regional Asset Pack Downloader.
+ * Pre-caches app shell files, OSM roads, 3D building footprints, and a true
+ * 20-mile circular tile pack (with high-detail inner rings around the player)
+ * into Cache Storage so playing inside your 20-mile zone uses minimal data & battery.
+ * Outside the 20-mile range, the service worker and building layer stream live.
  */
 
 export const OFFLINE_TILE_CACHE = 'ni-roads-offline-tiles-v1';
+export const OFFLINE_BUILDINGS_CACHE = 'ni-roads-offline-buildings-v1';
+export const OFFLINE_META_KEY = 'ni_roads_offline_pack_meta_v1';
+export const OFFLINE_RADIUS_MILES = 20;
+export const OFFLINE_RADIUS_KM = OFFLINE_RADIUS_MILES * 1.609344; // 32.18688 km
 
 const APP_SHELL_FILES = [
   './',
@@ -30,12 +36,31 @@ const APP_SHELL_FILES = [
   './assets/favicon.png'
 ];
 
+function haversineKm(a, b) {
+  const R = 6371;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(b[0] - a[0]);
+  const dLng = toRad(b[1] - a[1]);
+  const lat1 = toRad(a[0]);
+  const lat2 = toRad(b[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
 function latLngToTile(lat, lng, z) {
   const n = Math.pow(2, z);
   const x = Math.floor(((lng + 180) / 360) * n);
   const latRad = (lat * Math.PI) / 180;
   const y = Math.floor(((1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2) * n);
   return { x, y, max: n - 1 };
+}
+
+function tileCenterLatLng(x, y, z) {
+  const n = Math.pow(2, z);
+  const lng = ((x + 0.5) / n) * 360 - 180;
+  const latRad = Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 0.5)) / n)));
+  const lat = (latRad * 180) / Math.PI;
+  return [lat, lng];
 }
 
 function expandTileUrl(template, subdomains, z, x, y) {
@@ -51,34 +76,84 @@ function expandTileUrl(template, subdomains, z, x, y) {
   return url;
 }
 
-/** Build a compact, battery-friendly list of map tiles around the player. */
-export function buildTileUrlsAround(lat, lng, themeUrl, subdomains = '') {
+/**
+ * Build a circular 20-mile tile list around (lat, lng):
+ * - z10..z13 cover the ENTIRE 20-mile (32.2 km) circle
+ * - z14 covers inner 8 miles
+ * - z15 covers inner 3 miles
+ * - z16 covers inner 1.2 miles
+ * - z17 covers inner 0.5 miles street view
+ */
+export function buildTileUrlsAround(lat, lng, themeUrl, subdomains = '', radiusMiles = OFFLINE_RADIUS_MILES) {
   const urls = [];
+  const fullKm = Math.max(1, radiusMiles) * 1.609344;
   const plan = [
-    { z: 13, radius: 1 }, // 3x3 overview
-    { z: 14, radius: 1 }, // 3x3 district
-    { z: 15, radius: 2 }, // 5x5 neighbourhood
-    { z: 16, radius: 2 }  // 5x5 street level
+    { z: 10, km: fullKm },
+    { z: 11, km: fullKm },
+    { z: 12, km: fullKm },
+    { z: 13, km: fullKm },
+    { z: 14, km: Math.min(fullKm, 8 * 1.609344) },
+    { z: 15, km: Math.min(fullKm, 3 * 1.609344) },
+    { z: 16, km: Math.min(fullKm, 1.2 * 1.609344) },
+    { z: 17, km: Math.min(fullKm, 0.5 * 1.609344) }
   ];
-  for (const { z, radius } of plan) {
-    const c = latLngToTile(lat, lng, z);
-    for (let dx = -radius; dx <= radius; dx++) {
-      for (let dy = -radius; dy <= radius; dy++) {
-        const tx = c.x + dx;
-        const ty = c.y + dy;
-        if (tx < 0 || ty < 0 || tx > c.max || ty > c.max) continue;
-        urls.push(expandTileUrl(themeUrl, subdomains, z, tx, ty));
+
+  const center = [lat, lng];
+  for (const { z, km } of plan) {
+    const degLat = km / 111.0;
+    const degLng = km / Math.max(20, 111.0 * Math.cos((lat * Math.PI) / 180));
+    const nw = latLngToTile(lat + degLat, lng - degLng, z);
+    const se = latLngToTile(lat - degLat, lng + degLng, z);
+    const minX = Math.max(0, Math.min(nw.x, se.x));
+    const maxX = Math.min(nw.max, Math.max(nw.x, se.x));
+    const minY = Math.max(0, Math.min(nw.y, se.y));
+    const maxY = Math.min(nw.max, Math.max(nw.y, se.y));
+
+    for (let tx = minX; tx <= maxX; tx++) {
+      for (let ty = minY; ty <= maxY; ty++) {
+        const tc = tileCenterLatLng(tx, ty, z);
+        if (haversineKm(center, tc) <= km + 2.2 / Math.pow(2, Math.max(0, z - 11))) {
+          urls.push(expandTileUrl(themeUrl, subdomains, z, tx, ty));
+        }
       }
     }
   }
   return Array.from(new Set(urls));
 }
 
+export function getOfflinePackMeta() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_META_KEY);
+    if (!raw) return null;
+    const meta = JSON.parse(raw);
+    if (!meta || !Array.isArray(meta.center) || meta.center.length !== 2) return null;
+    return meta;
+  } catch (_) {
+    return null;
+  }
+}
+
+export function isInsideOfflineRange(lat, lng, meta = getOfflinePackMeta()) {
+  if (!meta || !Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+  const maxKm = Number(meta.radiusKm) || OFFLINE_RADIUS_KM;
+  return haversineKm(meta.center, [lat, lng]) <= maxKm;
+}
+
+export function distanceFromOfflinePackMiles(lat, lng, meta = getOfflinePackMeta()) {
+  if (!meta || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return haversineKm(meta.center, [lat, lng]) * 0.621371;
+}
+
 export async function getOfflineCacheStats() {
-  if (!('caches' in window)) return { supported: false, tileCount: 0, appCount: 0 };
+  const meta = getOfflinePackMeta();
+  if (!('caches' in window)) {
+    return { supported: false, tileCount: 0, buildingCount: 0, appCount: 0, meta };
+  }
   try {
     const tileCache = await caches.open(OFFLINE_TILE_CACHE);
     const tileKeys = await tileCache.keys();
+    const bldCache = await caches.open(OFFLINE_BUILDINGS_CACHE);
+    const bldKeys = await bldCache.keys();
     const allNames = await caches.keys();
     const appName = allNames.find((n) => n.startsWith('ni-roads-v'));
     let appCount = 0;
@@ -86,28 +161,44 @@ export async function getOfflineCacheStats() {
       const appCache = await caches.open(appName);
       appCount = (await appCache.keys()).length;
     }
-    return { supported: true, tileCount: tileKeys.length, appCount };
+    return {
+      supported: true,
+      tileCount: tileKeys.length,
+      buildingCount: bldKeys.length,
+      appCount,
+      meta
+    };
   } catch (_) {
-    return { supported: false, tileCount: 0, appCount: 0 };
+    return { supported: false, tileCount: 0, buildingCount: 0, appCount: 0, meta };
   }
 }
 
 export async function clearOfflineTiles() {
+  try {
+    localStorage.removeItem(OFFLINE_META_KEY);
+  } catch (_) {}
   if (!('caches' in window)) return false;
   try {
-    return await caches.delete(OFFLINE_TILE_CACHE);
+    const [a, b] = await Promise.all([
+      caches.delete(OFFLINE_TILE_CACHE),
+      caches.delete(OFFLINE_BUILDINGS_CACHE)
+    ]);
+    return Boolean(a || b);
   } catch (_) {
     return false;
   }
 }
 
 /**
- * Download app shell + nearby map tiles + optional OSM roads & 3D buildings callback.
+ * Download app shell + 20-mile regional map tiles + optional OSM roads & 3D buildings.
  */
 export async function downloadOfflinePack({
   center,
   themeUrl,
   themeSubdomains = '',
+  themeId = 'atlas',
+  radiusMiles = OFFLINE_RADIUS_MILES,
+  signal = null,
   onExtraFetch = null,
   onProgress = () => {}
 }) {
@@ -115,10 +206,11 @@ export async function downloadOfflinePack({
     throw new Error('Offline storage is not supported in this browser.');
   }
 
-  const tileUrls = buildTileUrlsAround(center[0], center[1], themeUrl, themeSubdomains);
-  const total = APP_SHELL_FILES.length + tileUrls.length + (onExtraFetch ? 2 : 0);
+  const tileUrls = buildTileUrlsAround(center[0], center[1], themeUrl, themeSubdomains, radiusMiles);
+  const total = APP_SHELL_FILES.length + tileUrls.length + (onExtraFetch ? 4 : 0);
   let done = 0;
   let failed = 0;
+  let buildingTiles = 0;
 
   const report = (label) => {
     onProgress({
@@ -133,63 +225,89 @@ export async function downloadOfflinePack({
   // 1. Pre-cache app shell
   report('Saving app files…');
   const appCacheNames = await caches.keys();
-  const appCacheName = appCacheNames.find((n) => n.startsWith('ni-roads-v')) || 'ni-roads-v15';
+  const appCacheName = appCacheNames.find((n) => n.startsWith('ni-roads-v')) || 'ni-roads-v17';
   const appCache = await caches.open(appCacheName);
 
   for (const file of APP_SHELL_FILES) {
+    if (signal?.aborted) break;
     try {
       const existing = await appCache.match(file);
       if (!existing) {
-        const res = await fetch(file, { cache: 'reload' });
+        const res = await fetch(file, { cache: 'reload', signal });
         if (res.ok) await appCache.put(file, res);
       }
     } catch (_) {
       failed += 1;
     }
     done += 1;
-    if (done % 3 === 0 || done === APP_SHELL_FILES.length) report('Saving app files…');
+    if (done % 4 === 0 || done === APP_SHELL_FILES.length) report('Saving app files…');
   }
 
-  // 2. Fetch nearby OSM roads & 3D buildings if requested
-  if (onExtraFetch) {
-    report('Caching nearby roads & 3D buildings…');
+  // 2. Fetch nearby OSM roads & 3D buildings into Cache Storage
+  if (onExtraFetch && !signal?.aborted) {
+    report('Caching roads & 3D buildings (20 mi pack)…');
     try {
-      await onExtraFetch();
+      const extraRes = await onExtraFetch(signal);
+      if (extraRes && typeof extraRes.buildingTiles === 'number') {
+        buildingTiles = extraRes.buildingTiles;
+      }
     } catch (_) {
       failed += 1;
     }
-    done += 2;
-    report('Downloading local map tiles…');
+    done += 4;
+    report(`Downloading ${radiusMiles}-mile map tiles…`);
   }
 
-  // 3. Download surrounding map tiles in small concurrent batches
+  // 3. Download 20-mile tile pack in polite concurrent batches
   const tileCache = await caches.open(OFFLINE_TILE_CACHE);
   const concurrency = 6;
   let idx = 0;
 
   async function worker() {
-    while (idx < tileUrls.length) {
+    while (idx < tileUrls.length && !signal?.aborted) {
       const myIdx = idx++;
       const url = tileUrls[myIdx];
       try {
         const hit = await tileCache.match(url);
         if (!hit) {
-          const res = await fetch(url, { mode: 'cors' });
+          const res = await fetch(url, { mode: 'cors', signal });
           if (res && (res.ok || res.type === 'opaque')) {
             await tileCache.put(url, res);
           } else {
             failed += 1;
           }
         }
-      } catch (_) {
+      } catch (err) {
+        if (err?.name === 'AbortError') break;
         failed += 1;
       }
       done += 1;
-      report(`Downloading map tiles (${myIdx + 1}/${tileUrls.length})…`);
+      if (myIdx % 5 === 0 || myIdx === tileUrls.length - 1) {
+        report(`Downloading ${radiusMiles}-mi tiles (${myIdx + 1}/${tileUrls.length})…`);
+      }
     }
   }
 
   await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  const cancelled = Boolean(signal?.aborted);
+  if (!cancelled) {
+    const statsAfter = await getOfflineCacheStats();
+    const meta = {
+      center: [Number(center[0].toFixed(4)), Number(center[1].toFixed(4))],
+      radiusMiles,
+      radiusKm: Number((radiusMiles * 1.609344).toFixed(2)),
+      themeId,
+      tileCount: statsAfter.tileCount,
+      buildingTiles: Math.max(buildingTiles, statsAfter.buildingCount),
+      downloadedAt: Date.now()
+    };
+    try {
+      localStorage.setItem(OFFLINE_META_KEY, JSON.stringify(meta));
+    } catch (_) {}
+    return { total, done, failed, cancelled: false, tileCount: statsAfter.tileCount, buildingCount: statsAfter.buildingCount, meta };
+  }
+
   const stats = await getOfflineCacheStats();
-  return { total, done, failed, tileCount: stats.tileCount };
+  return { total, done, failed, cancelled: true, tileCount: stats.tileCount, buildingCount: stats.buildingCount, meta: stats.meta };
 }

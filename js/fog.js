@@ -36,7 +36,8 @@ export class FogOfWar {
 
   resize() {
     const size = this.map.getSize();
-    const maxDpr = this.ecoMode ? 1.0 : 1.5;
+    const isLarge = Math.max(size.x, size.y) > 1000;
+    const maxDpr = (this.ecoMode || isLarge) ? 1.0 : 1.25;
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.canvas.width = Math.max(1, Math.floor(size.x * dpr));
     this.canvas.height = Math.max(1, Math.floor(size.y * dpr));
