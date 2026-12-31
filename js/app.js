@@ -33,16 +33,45 @@ import { WeatherEngine, WEATHER_MODES } from './weather.js';
 import { SensorManager, bearingBetween, distanceKm } from './sensors.js';
 import {
   loadState,
-  saveState,
+  saveState as _saveState,
   resetState,
   exportStateJson,
   importStateJson,
   updateStreak,
   ensureDailyChallenge
 } from './storage.js';
+import {
+  getActiveSession,
+  isGuestDismissed,
+  dismissAuthAsGuest,
+  logoutUser,
+  saveAccountState,
+  loadAccountState,
+  mergeStates,
+  signUp,
+  login,
+  resetPasswordWithRecoveryCode,
+  evaluatePasswordStrength,
+  escapeHtml
+} from './auth.js';
 
 // ── State ────────────────────────────────────────────────────────────────────
+let currentSession = getActiveSession();
 let state = loadState();
+if (currentSession) {
+  const acctState = loadAccountState(currentSession.userId);
+  if (acctState) {
+    state = mergeStates(acctState, state);
+  }
+}
+
+function saveState(s) {
+  _saveState(s);
+  if (currentSession) {
+    saveAccountState(currentSession.userId, s);
+  }
+}
+
 let ROADS = [...FALLBACK_ROADS];
 let roadSamples = new Map(); // roadId -> [[lat, lng], ...]
 let roadSourceLabel = 'Starter roads';
@@ -1304,7 +1333,7 @@ function renderRoadsTab(body) {
   }).join('');
 
   body.innerHTML = `
-    <input type="search" id="road-search-input" class="search-input" placeholder="Search streets in Ballymena, Broughshane, Ahoghill…" value="${roadsSearch}" />
+    <input type="search" id="road-search-input" class="search-input" placeholder="Search streets in Ballymena, Broughshane, Ahoghill…" value="${escapeHtml(roadsSearch)}" />
     <div class="filter-row">
       <button class="chip ${roadsFilter === 'all' ? 'active' : ''}" data-filter="all" type="button">All (${ROADS.length})</button>
       <button class="chip ${roadsFilter === 'todo' ? 'active' : ''}" data-filter="todo" type="button">Left (${ROADS.length - state.completedRoads.length})</button>
@@ -1415,7 +1444,32 @@ function renderSettingsTab(body) {
   const swatches = ['#ef4444', '#f97316', '#f59e0b', '#10b981'];
   const weatherOptions = WEATHER_MODES.map((m) => `<option value="${m.id}" ${s.weatherOverride === m.id ? 'selected' : ''}>${m.label}</option>`).join('');
 
+  const accountHtml = currentSession
+    ? `
+      <div class="section-heading">Account</div>
+      <div class="setting-group">
+        <div class="setting-row">
+          <div style="min-width:0;">
+            <div class="setting-label">Signed in as ${escapeHtml(currentSession.displayName)}</div>
+            <div class="setting-sub" style="overflow:hidden;text-overflow:ellipsis;">${escapeHtml(currentSession.email)} · Stays logged in</div>
+          </div>
+          <button class="btn-danger" id="account-logout-btn" type="button">Log Out</button>
+        </div>
+      </div>`
+    : `
+      <div class="section-heading">Account</div>
+      <div class="setting-group">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Playing as Guest</div>
+            <div class="setting-sub">Log in or sign up — your progress stays safe</div>
+          </div>
+          <button class="mini-btn accent" id="account-open-auth-btn" type="button">Log In</button>
+        </div>
+      </div>`;
+
   body.innerHTML = `
+    ${accountHtml}
     <div class="section-heading">Road Matching (Wiggle Room)</div>
     <div class="setting-group">
       <div class="setting-row">
@@ -1551,6 +1605,30 @@ function renderSettingsTab(body) {
     </div>
     <input type="file" id="import-file" accept=".json,application/json" class="hidden" />
   `;
+
+  const logoutBtn = body.querySelector('#account-logout-btn');
+  if (logoutBtn) {
+    logoutBtn.onclick = () => {
+      if (currentSession) saveAccountState(currentSession.userId, state);
+      logoutUser();
+      currentSession = null;
+      closeDrawer();
+      openAuthGate('login');
+      showToast({
+        type: 'landmark',
+        icon: '👋',
+        kicker: 'Logged Out',
+        title: 'Your progress is saved to your account'
+      });
+    };
+  }
+  const openAuthBtn = body.querySelector('#account-open-auth-btn');
+  if (openAuthBtn) {
+    openAuthBtn.onclick = () => {
+      closeDrawer();
+      openAuthGate('login');
+    };
+  }
 
   body.querySelector('#opt-threshold').oninput = (e) => {
     s.completionThreshold = parseFloat(e.target.value);
@@ -1816,6 +1894,203 @@ function bindEvents() {
   });
 }
 
+// ── Home / Welcome Auth Gate Controller ──────────────────────────────────────
+function showAuthError(msg) {
+  const errEl = $('auth-error');
+  if (!errEl) return;
+  if (!msg) {
+    errEl.textContent = '';
+    errEl.classList.add('hidden');
+    return;
+  }
+  errEl.textContent = msg;
+  errEl.classList.remove('hidden');
+}
+
+function setAuthTab(tab) {
+  showAuthError('');
+  $('auth-recovery-view')?.classList.add('hidden');
+  document.querySelectorAll('.auth-tab').forEach((b) => {
+    const active = b.dataset.authTab === tab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  $('auth-login-form')?.classList.toggle('hidden', tab !== 'login');
+  $('auth-signup-form')?.classList.toggle('hidden', tab !== 'signup');
+  $('auth-forgot-form')?.classList.toggle('hidden', tab !== 'forgot');
+}
+
+function openAuthGate(tab = 'login') {
+  setAuthTab(tab);
+  $('auth-gate')?.classList.remove('hidden');
+}
+
+function closeAuthGate() {
+  $('auth-gate')?.classList.add('hidden');
+  showAuthError('');
+}
+
+function showRecoveryView(code) {
+  showAuthError('');
+  $('auth-login-form')?.classList.add('hidden');
+  $('auth-signup-form')?.classList.add('hidden');
+  $('auth-forgot-form')?.classList.add('hidden');
+  $('recovery-code-display').textContent = code;
+  $('auth-recovery-view')?.classList.remove('hidden');
+}
+
+function applyAuthenticatedSession(session, isNewAccount = false) {
+  currentSession = session;
+  const acctState = loadAccountState(session.userId);
+  // Losslessly merge current guest progress with any saved account progress!
+  state = isNewAccount ? { ...state } : mergeStates(acctState, state);
+  saveState(state);
+  updateRoadStyles();
+  syncFogData();
+  updateHudStats();
+  refreshDrawerIfOpen();
+  showToast({
+    type: 'achievement',
+    icon: '🔒',
+    kicker: isNewAccount ? 'Account Created' : 'Welcome Back',
+    title: `Signed in as ${session.displayName}`,
+    meta: 'All explored progress kept & stays logged in'
+  });
+}
+
+function updateStrengthUI(inputEl, fillEl, labelEl) {
+  const { score, label } = evaluatePasswordStrength(inputEl.value);
+  const pct = inputEl.value.length === 0 ? 0 : Math.min(100, (score + 1) * 25);
+  fillEl.style.width = `${pct}%`;
+  fillEl.style.background = score >= 3 ? 'var(--accent-emerald)' : score === 2 ? 'var(--accent-amber)' : 'var(--road-red)';
+  labelEl.textContent = label;
+}
+
+function bindAuthEvents() {
+  const gate = $('auth-gate');
+  if (!gate) return;
+
+  // Exit X button — play immediately as Guest
+  $('auth-close-btn').onclick = () => {
+    dismissAuthAsGuest();
+    closeAuthGate();
+  };
+
+  // Tab switchers
+  document.querySelectorAll('.auth-tab').forEach((btn) => {
+    btn.onclick = () => setAuthTab(btn.dataset.authTab);
+  });
+  $('goto-forgot-btn').onclick = () => setAuthTab('forgot');
+
+  // Show/hide password toggles
+  gate.querySelectorAll('[data-toggle-pw]').forEach((eyeBtn) => {
+    eyeBtn.onclick = () => {
+      const inp = $(eyeBtn.dataset.togglePw);
+      if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      eyeBtn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    };
+  });
+
+  // Live password strength meters
+  $('signup-password').oninput = () => updateStrengthUI(
+    $('signup-password'),
+    $('signup-strength-fill'),
+    $('signup-strength-label')
+  );
+  $('forgot-new-password').oninput = () => updateStrengthUI(
+    $('forgot-new-password'),
+    $('forgot-strength-fill'),
+    $('forgot-strength-label')
+  );
+
+  // Log In submit
+  $('auth-login-form').onsubmit = async (e) => {
+    e.preventDefault();
+    showAuthError('');
+    const btn = $('login-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    try {
+      const session = await login({
+        email: $('login-email').value,
+        password: $('login-password').value
+      });
+      $('login-password').value = '';
+      applyAuthenticatedSession(session, false);
+      closeAuthGate();
+    } catch (err) {
+      showAuthError(err.message || 'Could not log in.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Log In & Keep Progress';
+    }
+  };
+
+  // Sign Up submit
+  $('auth-signup-form').onsubmit = async (e) => {
+    e.preventDefault();
+    showAuthError('');
+    const btn = $('signup-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Securing account…';
+    try {
+      const { session, recoveryCode } = await signUp({
+        displayName: $('signup-name').value,
+        email: $('signup-email').value,
+        password: $('signup-password').value
+      });
+      $('signup-password').value = '';
+      applyAuthenticatedSession(session, true);
+      showRecoveryView(recoveryCode);
+    } catch (err) {
+      showAuthError(err.message || 'Could not create account.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create Account';
+    }
+  };
+
+  // Forgot Password / Reset submit
+  $('auth-forgot-form').onsubmit = async (e) => {
+    e.preventDefault();
+    showAuthError('');
+    const btn = $('forgot-submit-btn');
+    btn.disabled = true;
+    btn.textContent = 'Resetting password…';
+    try {
+      const { session, newRecoveryCode } = await resetPasswordWithRecoveryCode({
+        email: $('forgot-email').value,
+        recoveryCode: $('forgot-code').value,
+        newPassword: $('forgot-new-password').value
+      });
+      $('forgot-code').value = '';
+      $('forgot-new-password').value = '';
+      applyAuthenticatedSession(session, false);
+      showRecoveryView(newRecoveryCode);
+    } catch (err) {
+      showAuthError(err.message || 'Could not reset password.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Reset Password';
+    }
+  };
+
+  // Recovery code copy & continue
+  $('copy-recovery-btn').onclick = async () => {
+    const code = $('recovery-code-display').textContent;
+    try {
+      await navigator.clipboard.writeText(code);
+      $('copy-recovery-btn').textContent = 'Copied ✓';
+      setTimeout(() => { $('copy-recovery-btn').textContent = 'Copy Code'; }, 2000);
+    } catch (_) {
+      showAuthError('Select and copy the code above manually.');
+    }
+  };
+  $('recovery-continue-btn').onclick = () => closeAuthGate();
+}
+
 // ── Bootstrap ────────────────────────────────────────────────────────────────
 function bootstrap() {
   soundEngine.setEnabled(state.settings.soundEnabled);
@@ -1873,8 +2148,14 @@ function bootstrap() {
   sensors.setBatterySaverAuto(state.settings.batterySaverAuto);
 
   bindEvents();
+  bindAuthEvents();
   updateHudStats();
   loadLocalRoadsNetwork(false);
+
+  // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
+  if (!currentSession && !isGuestDismissed()) {
+    openAuthGate('login');
+  }
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {

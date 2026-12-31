@@ -9,6 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Ballymena Roads" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://unpkg.com; connect-src 'self' https://api.open-meteo.com https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee; object-src 'none'; base-uri 'self';" />
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./assets/favicon.png" />
@@ -198,6 +200,107 @@
         </div>
         <div id="saver-stats" class="saver-stats">0 / 43 roads · 0.0 km</div>
         <p class="saver-hint">Flip phone upright or double-tap to wake</p>
+      </div>
+    </div>
+
+    <!-- Home / Welcome Auth Gate (exit X to play as Guest) -->
+    <div id="auth-gate" class="auth-gate hidden" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <div class="auth-card">
+        <button id="auth-close-btn" class="auth-close-x" type="button" aria-label="Skip login and continue as guest" title="Play without logging in">&times;</button>
+
+        <div class="auth-brand">
+          <img src="./assets/icon-192.png" alt="NI Roads 3D" class="auth-logo" />
+          <div>
+            <h2 id="auth-title" class="auth-title">NI Roads 3D</h2>
+            <p class="auth-sub">Ballymena · Ahoghill · Broughshane &amp; Antrim</p>
+          </div>
+        </div>
+
+        <div class="auth-tabs" role="tablist">
+          <button class="auth-tab active" data-auth-tab="login" role="tab" aria-selected="true" type="button">Log In</button>
+          <button class="auth-tab" data-auth-tab="signup" role="tab" aria-selected="false" type="button">Sign Up</button>
+          <button class="auth-tab" data-auth-tab="forgot" role="tab" aria-selected="false" type="button">Reset</button>
+        </div>
+
+        <div id="auth-error" class="auth-error hidden" role="alert"></div>
+
+        <!-- Log In Form -->
+        <form id="auth-login-form" class="auth-form" autocomplete="on">
+          <label class="auth-field">
+            <span>Email</span>
+            <input id="login-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required />
+          </label>
+          <label class="auth-field">
+            <span>Password</span>
+            <div class="pw-wrap">
+              <input id="login-password" type="password" autocomplete="current-password" placeholder="Enter your password" required />
+              <button class="pw-eye" type="button" data-toggle-pw="login-password" aria-label="Show password">👁</button>
+            </div>
+          </label>
+          <button id="login-submit-btn" class="btn-primary auth-submit" type="submit">Log In &amp; Keep Progress</button>
+          <button id="goto-forgot-btn" class="auth-link-btn" type="button">Forgot password? Reset with recovery code</button>
+        </form>
+
+        <!-- Sign Up Form -->
+        <form id="auth-signup-form" class="auth-form hidden" autocomplete="on">
+          <label class="auth-field">
+            <span>Explorer Name</span>
+            <input id="signup-name" type="text" maxlength="32" autocomplete="nickname" placeholder="e.g. Morgan" required />
+          </label>
+          <label class="auth-field">
+            <span>Email</span>
+            <input id="signup-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required />
+          </label>
+          <label class="auth-field">
+            <span>Password (min 8 chars)</span>
+            <div class="pw-wrap">
+              <input id="signup-password" type="password" minlength="8" autocomplete="new-password" placeholder="Create a strong password" required />
+              <button class="pw-eye" type="button" data-toggle-pw="signup-password" aria-label="Show password">👁</button>
+            </div>
+            <div class="strength-track"><div id="signup-strength-fill" class="strength-fill"></div></div>
+            <span id="signup-strength-label" class="strength-label">Min 8 characters</span>
+          </label>
+          <button id="signup-submit-btn" class="btn-primary auth-submit" type="submit">Create Account</button>
+        </form>
+
+        <!-- Forgot Password / Reset Form -->
+        <form id="auth-forgot-form" class="auth-form hidden" autocomplete="off">
+          <p class="auth-helper">Enter your account email and the 16-character Recovery Code given when you signed up.</p>
+          <label class="auth-field">
+            <span>Email</span>
+            <input id="forgot-email" type="email" inputmode="email" placeholder="you@example.com" required />
+          </label>
+          <label class="auth-field">
+            <span>Recovery Code</span>
+            <input id="forgot-code" type="text" maxlength="20" placeholder="XXXX-XXXX-XXXX-XXXX" class="code-input" required />
+          </label>
+          <label class="auth-field">
+            <span>New Password (min 8 chars)</span>
+            <div class="pw-wrap">
+              <input id="forgot-new-password" type="password" minlength="8" autocomplete="new-password" placeholder="Choose a new password" required />
+              <button class="pw-eye" type="button" data-toggle-pw="forgot-new-password" aria-label="Show password">👁</button>
+            </div>
+            <div class="strength-track"><div id="forgot-strength-fill" class="strength-fill"></div></div>
+            <span id="forgot-strength-label" class="strength-label">Min 8 characters</span>
+          </label>
+          <button id="forgot-submit-btn" class="btn-primary auth-submit" type="submit">Reset Password</button>
+        </form>
+
+        <!-- Recovery Code Confirmation View (shown after Sign Up or Reset) -->
+        <div id="auth-recovery-view" class="auth-recovery hidden">
+          <div class="recovery-badge">✓ Account Secured</div>
+          <h3>Save Your Recovery Code</h3>
+          <p class="auth-helper">You’ll need this one-time code if you ever forget your password. We only store a salted hash of it.</p>
+          <div id="recovery-code-display" class="recovery-box">XXXX-XXXX-XXXX-XXXX</div>
+          <div class="recovery-actions">
+            <button id="copy-recovery-btn" class="btn-ghost" type="button">Copy Code</button>
+            <button id="recovery-continue-btn" class="btn-primary" type="button">Start Exploring →</button>
+          </div>
+        </div>
+
+        <p class="auth-note">
+          🔒 Secured with PBKDF2-SHA256 (210k rounds) &amp; random salts on this device. Stays logged in until you press Log Out. Tap <strong>&times;</strong> anytime to play as Guest.
+        </p>
       </div>
     </div>
   </div>

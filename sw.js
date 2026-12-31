@@ -1,10 +1,11 @@
-const CACHE_NAME = 'ni-roads-v6';
+const CACHE_NAME = 'ni-roads-v7';
 const STATIC_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './css/styles.css',
   './js/app.js',
+  './js/auth.js',
   './js/audio.js',
   './js/fog.js',
   './js/overpass.js',
