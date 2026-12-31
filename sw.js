@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v17';
+const CACHE_NAME = 'ni-roads-v18';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
@@ -12,6 +12,7 @@ const STATIC_ASSETS = [
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',
+  './js/items.js',
   './js/offline.js',
   './js/overpass.js',
   './js/weather.js',

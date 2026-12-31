@@ -521,6 +521,10 @@ export class Buildings3DLayer {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
+    if (this.map && this.canvas.parentElement?.classList.contains('leaflet-pane')) {
+      const topLeft = this.map.containerPointToLayerPoint([0, 0]);
+      this.canvas.style.transform = `translate3d(${Math.round(topLeft.x)}px, ${Math.round(topLeft.y)}px, 0)`;
+    }
     ctx.clearRect(0, 0, w, h);
 
     if (!this.enabled || !this.activeBuildings.length) return;
