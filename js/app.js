@@ -45,6 +45,13 @@ import {
   renderExplorerSvg
 } from './data/wardrobe.js';
 import {
+  TRAVEL_PETS,
+  findPet,
+  buildPetContext,
+  getUnlockedPetIds,
+  renderPetSvg
+} from './data/pets.js';
+import {
   loadCachedRoads,
   isCacheFresh,
   clearCachedRoads,
@@ -216,6 +223,8 @@ let explorerRingRenderer = null;
 let accuracyCircle = null;
 let lastMarkerSig = '';
 let lastScreenAvatarSig = '';
+let lastScreenPetSig = '';
+let profileModalView = 'overview'; // 'overview' | 'pets'
 let cameraYawDeg = 0;
 let lastRoadZoomBucket = null;
 let currentHeading = 0;
@@ -821,6 +830,22 @@ function syncScreenPlayerRig() {
       avatarSlot.innerHTML = renderExplorerSvg(ch, { size: 120, showShadow: false, view: 'back' });
     }
     avatarSlot.classList.toggle('walking', isPlayerMoving);
+  }
+
+  const petSlot = $('screen-pet-companion');
+  if (petSlot) {
+    const pet = state.equippedPet ? findPet(state.equippedPet) : null;
+    if (pet) {
+      petSlot.classList.remove('hidden');
+      if (pet.id !== lastScreenPetSig) {
+        lastScreenPetSig = pet.id;
+        petSlot.innerHTML = renderPetSvg(pet.id, { size: 58, showShadow: true });
+      }
+      petSlot.classList.toggle('walking', isPlayerMoving);
+    } else {
+      petSlot.classList.add('hidden');
+      lastScreenPetSig = '';
+    }
   }
 }
 
@@ -1462,6 +1487,10 @@ function updateMiniAvatar() {
  */
 function buildCharacterIcon(headingDeg, walking, view = 'back') {
   const svg = renderExplorerSvg(state.character, { size: 56, showShadow: true, view });
+  const pet = state.equippedPet ? findPet(state.equippedPet) : null;
+  const petHtml = pet
+    ? `<div class="marker-pet-companion ${walking ? 'walking' : ''}">${renderPetSvg(pet.id, { size: 30, showShadow: false })}</div>`
+    : '';
   const html = `
     <div class="player-marker-wrap">
       <div class="player-marker-scale">
@@ -1475,6 +1504,7 @@ function buildCharacterIcon(headingDeg, walking, view = 'back') {
           <div class="player-character ${walking ? 'walking' : ''}">
             ${svg}
           </div>
+          ${petHtml}
         </div>
       </div>
     </div>`;
@@ -1535,7 +1565,7 @@ function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters =
   const view = map && map.getZoom() >= 14.2 ? 'back' : 'front';
   const ch = state.character || DEFAULT_CHARACTER;
   const headingBucket = Math.round(headingDeg / 4) * 4;
-  const sig = `${view}|${headingBucket}|${walking ? 1 : 0}|${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}`;
+  const sig = `${view}|${headingBucket}|${walking ? 1 : 0}|${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}|${state.equippedPet || ''}`;
 
   if (!playerMarker) {
     lastMarkerSig = sig;
@@ -1872,6 +1902,34 @@ function checkGearUnlocks(announce = true) {
           meta: 'Tap Style in Menu to equip it'
         });
       }, 650 + idx * 900);
+    });
+  }
+
+  // Also check big-achievement unlocks for Travel Pets
+  const petCtx = buildPetContext(state);
+  const nowPets = getUnlockedPetIds(petCtx);
+  if (!Array.isArray(state.unlockedPets)) state.unlockedPets = [];
+  const havePets = new Set(state.unlockedPets);
+  const newlyUnlockedPets = [];
+  for (const id of nowPets) {
+    if (!havePets.has(id)) {
+      havePets.add(id);
+      state.unlockedPets.push(id);
+      const pet = findPet(id);
+      if (pet) newlyUnlockedPets.push(pet);
+    }
+  }
+  if (newlyUnlockedPets.length && announce) {
+    newlyUnlockedPets.forEach((pet, idx) => {
+      setTimeout(() => {
+        showToast({
+          type: 'achievement',
+          icon: '🐾',
+          kicker: 'Travel Pet Unlocked!',
+          title: `${pet.name} (${pet.species})`,
+          meta: 'Tap your XP bar to equip your new companion'
+        });
+      }, 900 + idx * 950);
     });
   }
 }
@@ -3702,12 +3760,178 @@ function applyStateToUI() {
   refreshDrawerIfOpen();
 }
 
+// ── Explorer Level, XP & Travel Pets Full-Screen Pop-up ──────────────────────
+function openProfileModal(view = 'overview') {
+  profileModalView = view;
+  const overlay = $('profile-modal');
+  if (!overlay) return;
+  renderProfileModal();
+  overlay.classList.remove('hidden');
+}
+
+function closeProfileModal() {
+  $('profile-modal')?.classList.add('hidden');
+}
+
+function equipTravelPet(petId) {
+  if (petId === null) {
+    state.equippedPet = null;
+    saveState(state);
+    refreshPlayerCharacterVisuals();
+    soundEngine.playTick();
+    renderProfileModal();
+    return;
+  }
+  const pet = findPet(petId);
+  if (!pet) return;
+  const unlocked = getUnlockedPetIds(buildPetContext(state));
+  if (!unlocked.has(pet.id)) return;
+  state.equippedPet = pet.id;
+  saveState(state);
+  refreshPlayerCharacterVisuals();
+  soundEngine.playLandmarkDiscovered();
+  vibrate(30);
+  showToast({
+    type: 'landmark',
+    icon: '🐾',
+    title: `${pet.name} is walking with you!`,
+    meta: `${pet.species} equipped beside your explorer`
+  });
+  profileModalView = 'overview';
+  renderProfileModal();
+}
+
+function renderProfileModal() {
+  const body = $('profile-modal-body');
+  if (!body) return;
+
+  const lvl = getLevelInfo(state.xp);
+  const petCtx = buildPetContext(state);
+  const unlockedPets = getUnlockedPetIds(petCtx);
+  const equippedPet = state.equippedPet && unlockedPets.has(state.equippedPet) ? findPet(state.equippedPet) : null;
+  const xpActive = getXpMultiplier(state) > 1;
+
+  if (profileModalView === 'pets') {
+    body.innerHTML = `
+      <div class="pets-picker-header">
+        <button id="pets-back-btn" class="pets-back-btn" type="button">← Back</button>
+        <h3 class="pets-picker-title">Travel Pets</h3>
+      </div>
+      <p class="pets-picker-sub">Complete major exploring achievements to unlock companions that walk beside you on the map (${unlockedPets.size} / ${TRAVEL_PETS.length} unlocked).</p>
+      <div class="pets-list">
+        ${TRAVEL_PETS.map((pet) => {
+          const isUnlocked = unlockedPets.has(pet.id);
+          const isEquipped = equippedPet && equippedPet.id === pet.id;
+          const prog = pet.progress(petCtx);
+          const pct = Math.min(100, Math.round((Math.min(prog.current, prog.target) / Math.max(1, prog.target)) * 100));
+          return `
+            <div class="pet-card ${isEquipped ? 'equipped' : isUnlocked ? 'unlocked' : 'locked'}">
+              <div class="pet-art-wrap">${renderPetSvg(pet.id, { size: 48, showShadow: false })}</div>
+              <div class="pet-info">
+                <div class="pet-name-row">
+                  <span class="pet-name">${escapeHtml(pet.name)}</span>
+                  <span class="pet-species-tag">${escapeHtml(pet.species)}</span>
+                </div>
+                <div class="pet-req">🏆 ${escapeHtml(pet.achievementTitle)} · ${escapeHtml(pet.unlockText)}</div>
+                ${!isUnlocked ? `
+                  <div class="pet-prog-track"><div class="pet-prog-fill" style="width:${pct}%"></div></div>
+                  <div class="pet-prog-text">${Math.min(prog.current, prog.target)} / ${prog.target} ${escapeHtml(prog.unit)}</div>
+                ` : ''}
+              </div>
+              ${isEquipped
+                ? `<button class="pet-action-btn is-equipped" type="button" data-pet-unequip="1">Remove</button>`
+                : isUnlocked
+                  ? `<button class="pet-action-btn" type="button" data-pet-equip="${escapeHtml(pet.id)}">Equip</button>`
+                  : `<button class="pet-action-btn" type="button" disabled>Locked</button>`}
+            </div>`;
+        }).join('')}
+      </div>
+    `;
+
+    body.querySelector('#pets-back-btn')?.addEventListener('click', () => {
+      profileModalView = 'overview';
+      renderProfileModal();
+    });
+    body.querySelectorAll('[data-pet-equip]').forEach((btn) => {
+      btn.onclick = () => equipTravelPet(btn.dataset.petEquip);
+    });
+    body.querySelectorAll('[data-pet-unequip]').forEach((btn) => {
+      btn.onclick = () => equipTravelPet(null);
+    });
+    return;
+  }
+
+  // Overview screen: Large Level & XP bar + Center Travel Pet slot (+ or equipped pet) + Career summary
+  const doneRoads = state.completedRoads.length;
+  const totalRoads = ROADS.length;
+  const roadsPct = totalRoads ? Math.round((doneRoads / totalRoads) * 100) : 0;
+
+  body.innerHTML = `
+    <div class="profile-hero">
+      <div class="profile-avatar-ring">
+        ${renderExplorerSvg(state.character || DEFAULT_CHARACTER, { size: 54, showShadow: false })}
+      </div>
+      <div>
+        <div class="profile-level-kicker">Explorer Level · Max ${MAX_LEVEL}${xpActive ? ' · 2× XP' : ''}</div>
+        <div class="profile-level-big">Level ${lvl.level}</div>
+        <div class="profile-rank-name">${escapeHtml(lvl.rank.name)}</div>
+      </div>
+    </div>
+
+    <div class="profile-xp-box">
+      <div class="profile-xp-top">
+        <span class="profile-xp-total">✨ ${state.xp.toLocaleString()} XP</span>
+        <span class="profile-xp-next">${lvl.isMax ? 'Max Level Achieved!' : `${lvl.xpNeededForNext.toLocaleString()} XP to Lv ${lvl.level + 1}`}</span>
+      </div>
+      <div class="profile-xp-track">
+        <div class="profile-xp-fill" style="width:${lvl.pct}%"></div>
+      </div>
+    </div>
+
+    <div class="profile-pet-center">
+      <button id="open-travel-pets-btn" class="profile-pet-slot-btn ${equippedPet ? 'has-pet' : ''}" type="button" aria-label="Choose Travel Pet">
+        ${equippedPet
+          ? renderPetSvg(equippedPet.id, { size: 68, showShadow: false })
+          : '<span class="profile-pet-plus">+</span>'}
+      </button>
+      <div class="profile-pet-label">${equippedPet ? escapeHtml(equippedPet.name) : 'Travel Pet'}</div>
+      <div class="profile-pet-sub">${equippedPet ? `${escapeHtml(equippedPet.species)} · Tap to change` : `Tap to view unlockable pets (${unlockedPets.size}/${TRAVEL_PETS.length})`}</div>
+    </div>
+
+    <div class="profile-mini-grid">
+      <div class="profile-mini-stat">
+        <div class="profile-mini-val">${doneRoads} (${roadsPct}%)</div>
+        <div class="profile-mini-lbl">Roads</div>
+      </div>
+      <div class="profile-mini-stat">
+        <div class="profile-mini-val">${formatDist(state.totalDistanceKm)}</div>
+        <div class="profile-mini-lbl">Walked</div>
+      </div>
+      <div class="profile-mini-stat">
+        <div class="profile-mini-val">🔥 ${state.streakDays || 0}d</div>
+        <div class="profile-mini-lbl">Streak</div>
+      </div>
+    </div>
+
+    <button id="profile-open-stats-btn" class="profile-stats-link" type="button">Open Full Stats &amp; Achievements →</button>
+  `;
+
+  body.querySelector('#open-travel-pets-btn')?.addEventListener('click', () => {
+    profileModalView = 'pets';
+    renderProfileModal();
+  });
+  body.querySelector('#profile-open-stats-btn')?.addEventListener('click', () => {
+    closeProfileModal();
+    openDrawer('stats');
+  });
+}
+
 // ── Wire Events ──────────────────────────────────────────────────────────────
 function bindEvents() {
   window.addEventListener('resize', resizeFx);
   resizeFx();
 
-  $('brand-pill').onclick = () => openDrawer('stats');
+  $('brand-pill').onclick = () => openProfileModal('overview');
   $('style-shortcut-btn').onclick = () => openDrawer('style');
   $('menu-btn').onclick = () => openDrawer();
   $('open-settings-btn').onclick = () => openDrawer('settings');
@@ -3771,8 +3995,20 @@ function bindEvents() {
       if (e.target === nodeModal) closeNodeModal();
     });
   }
+
+  // Explorer Level, XP & Travel Pets Full-Screen Pop-up
+  const closeProfileBtn = $('close-profile-modal-btn');
+  if (closeProfileBtn) closeProfileBtn.onclick = closeProfileModal;
+  const profileModal = $('profile-modal');
+  if (profileModal) {
+    profileModal.addEventListener('click', (e) => {
+      if (e.target === profileModal) closeProfileModal();
+    });
+  }
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      closeProfileModal();
       closeNodeModal();
       closeItemsModal();
     }
