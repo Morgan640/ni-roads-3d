@@ -94,6 +94,26 @@ export const HATS = [
     accent: '#fef08a',
     check: (ctx) => ctx.totalRoads >= 100,
     progress: (ctx) => ({ current: ctx.totalRoads, target: 100, unit: 'roads' })
+  },
+  {
+    id: 'neon_cap',
+    name: 'Neon Pulse Cap',
+    unlockText: 'Available in Explorer Shop',
+    shopOnly: true,
+    color: '#0ea5e9',
+    accent: '#22d3ee',
+    check: (ctx) => Boolean(ctx.ownedGear?.has('hat:neon_cap')),
+    progress: () => ({ current: 0, target: 1, unit: 'shop' })
+  },
+  {
+    id: 'emerald_beanie',
+    name: 'Emerald Knit Beanie',
+    unlockText: 'Available in Explorer Shop',
+    shopOnly: true,
+    color: '#059669',
+    accent: '#fde047',
+    check: (ctx) => Boolean(ctx.ownedGear?.has('hat:emerald_beanie')),
+    progress: () => ({ current: 0, target: 1, unit: 'shop' })
   }
 ];
 
@@ -169,6 +189,26 @@ export const SHIRTS = [
     accent: '#fef9c3',
     check: (ctx) => ctx.totalRoads >= 150 || ctx.streakDays >= 7,
     progress: (ctx) => ({ current: ctx.totalRoads, target: 150, unit: 'roads' })
+  },
+  {
+    id: 'causeway_hoodie',
+    name: 'Causeway Street Hoodie',
+    unlockText: 'Available in Explorer Shop',
+    shopOnly: true,
+    color: '#6366f1',
+    accent: '#38bdf8',
+    check: (ctx) => Boolean(ctx.ownedGear?.has('shirt:causeway_hoodie')),
+    progress: () => ({ current: 0, target: 1, unit: 'shop' })
+  },
+  {
+    id: 'belfast_gold',
+    name: 'Belfast Gold Windbreaker',
+    unlockText: 'Available in Explorer Shop',
+    shopOnly: true,
+    color: '#d97706',
+    accent: '#fef08a',
+    check: (ctx) => Boolean(ctx.ownedGear?.has('shirt:belfast_gold')),
+    progress: () => ({ current: 0, target: 1, unit: 'shop' })
   }
 ];
 
@@ -235,6 +275,26 @@ export const SHOES = [
     sole: '#fef08a',
     check: (ctx) => ctx.distanceKm >= 50,
     progress: (ctx) => ({ current: Math.floor(ctx.distanceKm), target: 50, unit: 'km' })
+  },
+  {
+    id: 'nitro_runners',
+    name: 'Nitro Neon Runners',
+    unlockText: 'Available in Explorer Shop',
+    shopOnly: true,
+    color: '#06b6d4',
+    sole: '#f43f5e',
+    check: (ctx) => Boolean(ctx.ownedGear?.has('shoes:nitro_runners')),
+    progress: () => ({ current: 0, target: 1, unit: 'shop' })
+  },
+  {
+    id: 'titanium_boots',
+    name: 'Titanium Trail Boots',
+    unlockText: 'Available in Explorer Shop',
+    shopOnly: true,
+    color: '#475569',
+    sole: '#f59e0b',
+    check: (ctx) => Boolean(ctx.ownedGear?.has('shoes:titanium_boots')),
+    progress: () => ({ current: 0, target: 1, unit: 'shop' })
   }
 ];
 
@@ -281,12 +341,13 @@ export function buildUnlockContext(state, roads) {
     backroads,
     rainRoad: Boolean(state.rainRoadCompleted),
     stormRoad: Boolean(state.stormRoadCompleted),
-    nightRoad: Boolean(state.nightRoadCompleted)
+    nightRoad: Boolean(state.nightRoadCompleted),
+    ownedGear: new Set(Array.isArray(state.unlockedGear) ? state.unlockedGear : [])
   };
 }
 
 export function getUnlockedGearIds(ctx) {
-  const unlocked = new Set();
+  const unlocked = new Set(ctx?.ownedGear ? Array.from(ctx.ownedGear) : []);
   for (const h of HATS) if (h.check(ctx)) unlocked.add(`hat:${h.id}`);
   for (const s of SHIRTS) if (s.check(ctx)) unlocked.add(`shirt:${s.id}`);
   for (const sh of SHOES) if (sh.check(ctx)) unlocked.add(`shoes:${sh.id}`);

@@ -18,7 +18,7 @@ export const DEFAULT_SETTINGS = {
   weatherEffects: true,
   mapTheme: 'atlas',        // 'atlas' | 'dark' | 'trails' | 'topo'
   fogOpacity: 0.94,         // Base map hidden under fog until explored!
-  revealRadiusMeters: 68,   // Street-level white circle reveal radius around explorer
+  revealRadiusMeters: 15,   // Road-width white circle reveal radius around explorer (~30m diameter)
   gpsToleranceMeters: 14,   // Pavement wiggle room (~14m) so walking either side counts
   completionThreshold: 0.9, // 90% travelled completes the road
   roadColor: '#ef4444',
@@ -30,7 +30,7 @@ export const DEFAULT_SETTINGS = {
 
 export function createDefaultState() {
   return {
-    version: 3,
+    version: 4,
     completedRoads: [],      // array of road IDs
     roadProgress: {},        // { [roadId]: number[] (indices of visited waypoints) }
     revealedPoints: [],      // array of [lat, lng, radiusMeters]
@@ -94,7 +94,7 @@ export function sanitizeSettings(raw) {
     weatherEffects: typeof s.weatherEffects === 'boolean' ? s.weatherEffects : DEFAULT_SETTINGS.weatherEffects,
     mapTheme: ALLOWED_MAP_THEMES.has(s.mapTheme) ? s.mapTheme : DEFAULT_SETTINGS.mapTheme,
     fogOpacity: clampNum(s.fogOpacity, 0.15, 0.98, DEFAULT_SETTINGS.fogOpacity),
-    revealRadiusMeters: Math.round(clampNum(s.revealRadiusMeters, 30, 300, DEFAULT_SETTINGS.revealRadiusMeters)),
+    revealRadiusMeters: Math.round(clampNum(s.revealRadiusMeters, 8, 120, DEFAULT_SETTINGS.revealRadiusMeters)),
     gpsToleranceMeters: Math.round(clampNum(s.gpsToleranceMeters, 6, 40, DEFAULT_SETTINGS.gpsToleranceMeters)),
     completionThreshold: clampNum(s.completionThreshold, 0.5, 1.0, DEFAULT_SETTINGS.completionThreshold),
     roadColor: sanitizeHexColor(s.roadColor),
@@ -142,7 +142,7 @@ export function sanitizeState(raw) {
       const lat = Number(pt[0]);
       const lng = Number(pt[1]);
       if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
-      const rad = Math.round(clampNum(pt[2], 15, 500, DEFAULT_SETTINGS.revealRadiusMeters));
+      const rad = Math.round(clampNum(pt[2], 8, 500, DEFAULT_SETTINGS.revealRadiusMeters));
       revealedPoints.push([Number(lat.toFixed(5)), Number(lng.toFixed(5)), rad]);
     }
   }
@@ -170,10 +170,14 @@ export function sanitizeState(raw) {
   if ((Number(raw.version) || 1) < 3 && Math.abs(settings.fogOpacity - 0.36) < 0.01) {
     settings.fogOpacity = DEFAULT_SETTINGS.fogOpacity;
   }
+  // One-time upgrade for older v3 saves sitting on the old wide 68m/80m circle default -> road-width 15m
+  if ((Number(raw.version) || 1) < 4 && (settings.revealRadiusMeters === 68 || settings.revealRadiusMeters === 80)) {
+    settings.revealRadiusMeters = DEFAULT_SETTINGS.revealRadiusMeters;
+  }
 
   return {
     ...base,
-    version: 3,
+    version: 4,
     completedRoads: safeStringList(raw.completedRoads),
     roadProgress,
     revealedPoints,
