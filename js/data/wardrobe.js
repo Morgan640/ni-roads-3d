@@ -441,73 +441,82 @@ export function renderExplorerSvg(character, { size = 40, showShadow = true } = 
       <ellipse cx="16.0" cy="31.0" rx="5.2" ry="1.5" fill="rgba(2, 6, 23, 0.32)"/>
     ` : ''}
 
-    <!-- 3D Backpack body peeking behind shoulders -->
-    <rect x="8.8" y="13.2" width="14.4" height="9.4" rx="4.2" fill="url(#${gid}bp)" stroke="#0f172a" stroke-opacity="0.32" stroke-width="0.5"/>
-    <path d="M10.4 15.2H21.6" stroke="#94a3b8" stroke-opacity="0.45" stroke-width="0.7" stroke-linecap="round"/>
+    <!-- 3D Puffy Backpack body peeking behind shoulders -->
+    <rect x="8.1" y="12.8" width="15.8" height="10.2" rx="4.6" fill="url(#${gid}bp)" stroke="#0f172a" stroke-opacity="0.38" stroke-width="0.55"/>
+    <path d="M9.6 15.2H22.4" stroke="#94a3b8" stroke-opacity="0.55" stroke-width="0.8" stroke-linecap="round"/>
+    <rect x="9.6" y="16.4" width="12.8" height="4.8" rx="2.0" fill="rgba(15, 23, 42, 0.25)"/>
 
-    <!-- Legs & sculpted 3D sneakers -->
+    <!-- Legs & chunky 3D sculpted sneakers -->
     <g class="char-leg-l">
-      <line x1="13.0" y1="21.8" x2="11.6" y2="27.6" stroke="url(#${gid}pt)" stroke-width="4.1" stroke-linecap="round"/>
-      <line x1="12.2" y1="22.4" x2="11.0" y2="26.6" stroke="#64748b" stroke-opacity="0.32" stroke-width="1" stroke-linecap="round"/>
-      <rect x="8.1" y="26.8" width="6.2" height="3.2" rx="1.6" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.35" stroke-width="0.45"/>
-      <ellipse cx="10.4" cy="27.5" rx="1.4" ry="0.5" fill="#fff" opacity="0.38"/>
-      <rect x="8.0" y="29.0" width="6.4" height="1.35" rx="0.68" fill="${shoes.sole}" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.35"/>
+      <line x1="12.8" y1="21.6" x2="11.4" y2="27.5" stroke="url(#${gid}pt)" stroke-width="4.4" stroke-linecap="round"/>
+      <line x1="12.0" y1="22.3" x2="10.8" y2="26.4" stroke="#94a3b8" stroke-opacity="0.32" stroke-width="1.1" stroke-linecap="round"/>
+      <rect x="7.6" y="26.5" width="6.8" height="3.5" rx="1.75" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.38" stroke-width="0.5"/>
+      <ellipse cx="10.2" cy="27.3" rx="1.7" ry="0.6" fill="#fff" opacity="0.46"/>
+      <rect x="7.5" y="28.9" width="7.0" height="1.5" rx="0.75" fill="${shoes.sole}" stroke="#0f172a" stroke-opacity="0.26" stroke-width="0.35"/>
+      <rect x="7.6" y="29.9" width="6.8" height="0.65" rx="0.32" fill="rgba(15, 23, 42, 0.35)"/>
     </g>
     <g class="char-leg-r">
-      <line x1="19.0" y1="21.8" x2="20.4" y2="27.6" stroke="url(#${gid}pt)" stroke-width="4.1" stroke-linecap="round"/>
-      <line x1="18.2" y1="22.4" x2="19.4" y2="26.6" stroke="#64748b" stroke-opacity="0.26" stroke-width="1" stroke-linecap="round"/>
-      <rect x="17.7" y="26.8" width="6.2" height="3.2" rx="1.6" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.35" stroke-width="0.45"/>
-      <ellipse cx="20.0" cy="27.5" rx="1.4" ry="0.5" fill="#fff" opacity="0.38"/>
-      <rect x="17.6" y="29.0" width="6.4" height="1.35" rx="0.68" fill="${shoes.sole}" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.35"/>
+      <line x1="19.2" y1="21.6" x2="20.6" y2="27.5" stroke="url(#${gid}pt)" stroke-width="4.4" stroke-linecap="round"/>
+      <line x1="18.4" y1="22.3" x2="19.6" y2="26.4" stroke="#94a3b8" stroke-opacity="0.28" stroke-width="1.1" stroke-linecap="round"/>
+      <rect x="17.6" y="26.5" width="6.8" height="3.5" rx="1.75" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.38" stroke-width="0.5"/>
+      <ellipse cx="20.2" cy="27.3" rx="1.7" ry="0.6" fill="#fff" opacity="0.46"/>
+      <rect x="17.5" y="28.9" width="7.0" height="1.5" rx="0.75" fill="${shoes.sole}" stroke="#0f172a" stroke-opacity="0.26" stroke-width="0.35"/>
+      <rect x="17.6" y="29.9" width="6.8" height="0.65" rx="0.32" fill="rgba(15, 23, 42, 0.35)"/>
     </g>
 
     <!-- 3D Cylindrical Arms -->
     <g class="char-arm-l">
-      <line x1="10.0" y1="14.6" x2="6.6" y2="20.8" stroke="url(#${gid}sh)" stroke-width="3.9" stroke-linecap="round"/>
-      <circle cx="6.4" cy="21.4" r="1.75" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.16" stroke-width="0.35"/>
-      <circle cx="5.9" cy="20.9" r="0.55" fill="#fff" opacity="0.38"/>
+      <line x1="9.8" y1="14.5" x2="6.3" y2="20.7" stroke="url(#${gid}sh)" stroke-width="4.2" stroke-linecap="round"/>
+      <line x1="9.1" y1="15.0" x2="6.9" y2="18.9" stroke="#fff" stroke-opacity="0.26" stroke-width="0.95" stroke-linecap="round"/>
+      <circle cx="6.1" cy="21.4" r="1.9" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.2" stroke-width="0.35"/>
+      <circle cx="5.55" cy="20.85" r="0.62" fill="#fff" opacity="0.48"/>
     </g>
     <g class="char-arm-r">
-      <line x1="22.0" y1="14.6" x2="25.4" y2="20.8" stroke="url(#${gid}sh)" stroke-width="3.9" stroke-linecap="round"/>
-      <circle cx="25.6" cy="21.4" r="1.75" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.16" stroke-width="0.35"/>
-      <circle cx="25.1" cy="20.9" r="0.55" fill="#fff" opacity="0.38"/>
+      <line x1="22.2" y1="14.5" x2="25.7" y2="20.7" stroke="url(#${gid}sh)" stroke-width="4.2" stroke-linecap="round"/>
+      <line x1="22.8" y1="15.0" x2="25.0" y2="18.9" stroke="#fff" stroke-opacity="0.18" stroke-width="0.85" stroke-linecap="round"/>
+      <circle cx="25.9" cy="21.4" r="1.9" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.2" stroke-width="0.35"/>
+      <circle cx="25.35" cy="20.85" r="0.62" fill="#fff" opacity="0.44"/>
     </g>
 
-    <!-- Sculpted 3D Jacket / Torso -->
-    <rect x="9.6" y="12.6" width="12.8" height="11.2" rx="4.6" fill="url(#${gid}sh)" stroke="#ffffff" stroke-opacity="0.88" stroke-width="1.25"/>
-    <!-- Top shoulder specular sheen -->
-    <ellipse cx="14.2" cy="14.3" rx="3.4" ry="1.2" fill="#fff" opacity="0.25"/>
-    <!-- Backpack shoulder straps -->
-    <path d="M12.2 13.0L11.6 18.6" stroke="#334155" stroke-opacity="0.6" stroke-width="1.2" stroke-linecap="round"/>
-    <path d="M19.8 13.0L20.4 18.6" stroke="#334155" stroke-opacity="0.6" stroke-width="1.2" stroke-linecap="round"/>
-    <!-- Collar / Neck shadow -->
-    <ellipse cx="16" cy="13.2" rx="3.6" ry="1.2" fill="rgba(15, 23, 42, 0.25)"/>
+    <!-- Sculpted 3D Jacket / Torso with rim lighting -->
+    <rect x="9.3" y="12.4" width="13.4" height="11.5" rx="4.9" fill="url(#${gid}sh)" stroke="#ffffff" stroke-opacity="0.92" stroke-width="1.3"/>
+    <!-- Left-top sun specular sheen & right cool bounce rim -->
+    <ellipse cx="14.0" cy="14.2" rx="3.9" ry="1.35" fill="#fff" opacity="0.30"/>
+    <path d="M21.8 15.2C22.4 17.5 22.1 20.6 20.6 22.6" stroke="#7dd3fc" stroke-opacity="0.38" stroke-width="1.1" stroke-linecap="round"/>
+    <!-- Backpack shoulder straps with metallic buckles -->
+    <path d="M12.1 12.9L11.4 18.8" stroke="#334155" stroke-opacity="0.7" stroke-width="1.35" stroke-linecap="round"/>
+    <path d="M19.9 12.9L20.6 18.8" stroke="#334155" stroke-opacity="0.7" stroke-width="1.35" stroke-linecap="round"/>
+    <rect x="11.0" y="16.4" width="1.35" height="0.95" rx="0.25" fill="#cbd5e1"/>
+    <rect x="19.65" y="16.4" width="1.35" height="0.95" rx="0.25" fill="#cbd5e1"/>
+    <!-- Deep sculpted chin/collar shadow -->
+    <ellipse cx="16" cy="13.3" rx="4.2" ry="1.55" fill="rgba(15, 23, 42, 0.34)"/>
     ${isHiVis
-      ? `<rect x="10.2" y="17.0" width="11.6" height="1.7" rx="0.4" fill="#e2e8f0"/><rect x="10.2" y="20.0" width="11.6" height="1.4" rx="0.4" fill="#e2e8f0"/>`
-      : `<line x1="16" y1="13.8" x2="16" y2="23.0" stroke="${shirt.accent}" stroke-width="1.4" stroke-linecap="round" opacity="0.9"/>`
+      ? `<rect x="9.9" y="17.0" width="12.2" height="1.75" rx="0.4" fill="#e2e8f0"/><rect x="9.9" y="20.1" width="12.2" height="1.45" rx="0.4" fill="#e2e8f0"/>`
+      : `<line x1="16" y1="13.9" x2="16" y2="23.2" stroke="${shirt.accent}" stroke-width="1.55" stroke-linecap="round" opacity="0.92"/>`
     }
 
     <!-- Ears -->
-    <circle cx="10.8" cy="9.2" r="1.3" fill="url(#${gid}sk)"/>
-    <circle cx="21.2" cy="9.2" r="1.3" fill="url(#${gid}sk)"/>
+    <circle cx="10.6" cy="9.2" r="1.4" fill="url(#${gid}sk)"/>
+    <circle cx="21.4" cy="9.2" r="1.4" fill="url(#${gid}sk)"/>
 
-    <!-- Spherical 3D Head -->
-    <circle cx="16" cy="8.7" r="5.3" fill="url(#${gid}sk)" stroke="#ffffff" stroke-opacity="0.92" stroke-width="1.1"/>
-    <!-- Sculpted 3D Hair with sheen -->
-    <path d="M10.7 8.4C10.7 5.0 13.0 3.7 16 3.7C19.0 3.7 21.3 5.0 21.3 8.4L20.5 9.2C19.9 7.1 18.2 6.2 16 6.2C13.8 6.2 12.1 7.1 11.5 9.2Z" fill="url(#${gid}hr)"/>
+    <!-- Spherical 3D Head with subtle sky rim highlight -->
+    <circle cx="16" cy="8.65" r="5.55" fill="url(#${gid}sk)" stroke="#ffffff" stroke-opacity="0.94" stroke-width="1.15"/>
+    <path d="M20.6 7.0C21.6 8.8 21.1 11.4 19.3 12.8" stroke="#bae6fd" stroke-opacity="0.42" stroke-width="0.9" stroke-linecap="round"/>
+    <!-- Sculpted 3D Hair with glossy sheen -->
+    <path d="M10.45 8.4C10.45 4.85 12.9 3.5 16 3.5C19.1 3.5 21.55 4.85 21.55 8.4L20.7 9.2C20.0 7.0 18.25 6.1 16 6.1C13.75 6.1 12.0 7.0 11.3 9.2Z" fill="url(#${gid}hr)"/>
     <!-- Cheeks -->
-    <ellipse cx="12.7" cy="10.3" rx="0.95" ry="0.52" fill="#f43f5e" opacity="0.26"/>
-    <ellipse cx="19.3" cy="10.3" rx="0.95" ry="0.52" fill="#f43f5e" opacity="0.26"/>
-    <!-- Expressive eyes with sparkle glint -->
-    <circle cx="14.1" cy="9.1" r="0.82" fill="#0f172a"/>
-    <circle cx="13.82" cy="8.82" r="0.28" fill="#ffffff"/>
-    <circle cx="17.9" cy="9.1" r="0.82" fill="#0f172a"/>
-    <circle cx="17.62" cy="8.82" r="0.28" fill="#ffffff"/>
+    <ellipse cx="12.6" cy="10.35" rx="1.05" ry="0.55" fill="#f43f5e" opacity="0.28"/>
+    <ellipse cx="19.4" cy="10.35" rx="1.05" ry="0.55" fill="#f43f5e" opacity="0.28"/>
+    <!-- Expressive eyes with crisp dual sparkle -->
+    <circle cx="14.0" cy="9.1" r="0.88" fill="#0f172a"/>
+    <circle cx="13.7" cy="8.8" r="0.30" fill="#ffffff"/>
+    <circle cx="18.0" cy="9.1" r="0.88" fill="#0f172a"/>
+    <circle cx="17.7" cy="8.8" r="0.30" fill="#ffffff"/>
     <!-- Smile -->
-    <path d="M14.5 11.0Q16 12.2 17.5 11.0" stroke="#7c2d12" stroke-width="0.78" stroke-linecap="round" fill="none"/>
+    <path d="M14.4 11.05Q16 12.35 17.6 11.05" stroke="#7c2d12" stroke-width="0.82" stroke-linecap="round" fill="none"/>
 
-    <!-- Hat underside ambient occlusion + 3D Hat -->
-    <ellipse cx="16" cy="7.2" rx="5.1" ry="0.9" fill="rgba(15, 23, 42, 0.22)"/>
+    <!-- Deep hat brim ambient occlusion + 3D Hat -->
+    <ellipse cx="16" cy="7.2" rx="5.35" ry="1.05" fill="rgba(15, 23, 42, 0.30)"/>
     ${renderHatSvg(hat, gid)}
   </svg>`;
 }

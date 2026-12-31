@@ -11,11 +11,12 @@ export function shortestAngleDelta(fromDeg, toDeg) {
 }
 
 export class SensorManager {
-  constructor({ onPosition, onHeading, onUpsideDownChange, onGpsStatus }) {
+  constructor({ onPosition, onHeading, onUpsideDownChange, onGpsStatus, onRawSpeed }) {
     this.onPosition = onPosition;
     this.onHeading = onHeading;
     this.onUpsideDownChange = onUpsideDownChange;
     this.onGpsStatus = onGpsStatus;
+    this.onRawSpeed = onRawSpeed;
 
     this.watchId = null;
     this.orientationBound = false;
@@ -26,6 +27,7 @@ export class SensorManager {
     this.hasAbsoluteOrientation = false;
     this.smoothedHeading = null;
     this.lastHeadingEmitMs = 0;
+    this.gpsFilter = new GpsDriftFilter();
   }
 
   setBatterySaverAuto(enabled) {
@@ -70,16 +72,30 @@ export class SensorManager {
         const speedMs = typeof rawSpeed === 'number' && Number.isFinite(rawSpeed) && rawSpeed >= 0
           ? rawSpeed
           : null;
-        this.onPosition?.({
+        const ts = typeof pos.timestamp === 'number' && Number.isFinite(pos.timestamp)
+          ? pos.timestamp
+          : Date.now();
+        this.onRawSpeed?.(speedMs, ts);
+        const filtered = this.gpsFilter.update({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
           speedMs,
+          timestamp: ts
+        });
+        if (!filtered) return; // Rejected poor-accuracy or teleport spike
+
+        this.onPosition?.({
+          lat: filtered.lat,
+          lng: filtered.lng,
+          rawLat: pos.coords.latitude,
+          rawLng: pos.coords.longitude,
+          accuracy: filtered.accuracy,
+          isStationary: filtered.isStationary,
+          speedMs,
           speedKmh: speedMs !== null ? speedMs * 3.6 : null,
           heading: pos.coords.heading,
-          timestamp: typeof pos.timestamp === 'number' && Number.isFinite(pos.timestamp)
-            ? pos.timestamp
-            : Date.now()
+          timestamp: ts
         });
       },
       (err) => {
@@ -88,8 +104,8 @@ export class SensorManager {
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 3000,
-        timeout: 15000
+        maximumAge: 1000,
+        timeout: 12000
       }
     );
     return true;
@@ -99,6 +115,7 @@ export class SensorManager {
     if (this.watchId !== null && 'geolocation' in navigator) {
       navigator.geolocation.clearWatch(this.watchId);
       this.watchId = null;
+      this.gpsFilter.reset();
       this.onGpsStatus?.('off');
     }
   }
@@ -196,6 +213,114 @@ export function distanceKm(a, b) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/**
+ * Tight GPS Drift Filter:
+ * - Rejects inaccurate fixes (> 65m cold start, > 35m once locked).
+ * - Rejects sudden GPS teleport spikes (> 45 m/s implied speed) unless sustained 3x.
+ * - Uses accuracy-weighted exponential/Kalman-like smoothing.
+ * - Locks position inside a stationary dead-zone so standing still produces zero jitter
+ *   and zero phantom distance.
+ */
+export class GpsDriftFilter {
+  constructor({
+    coldMaxAccuracyM = 65,
+    lockedMaxAccuracyM = 35,
+    maxJumpSpeedMs = 45,
+    minDeadZoneM = 5.5,
+    stationarySpeedMs = 0.6
+  } = {}) {
+    this.coldMaxAccuracyM = coldMaxAccuracyM;
+    this.lockedMaxAccuracyM = lockedMaxAccuracyM;
+    this.maxJumpSpeedMs = maxJumpSpeedMs;
+    this.minDeadZoneM = minDeadZoneM;
+    this.stationarySpeedMs = stationarySpeedMs;
+    this.reset();
+  }
+
+  reset() {
+    this.anchor = null;      // { lat, lng, accuracy, timestamp }
+    this.smoothed = null;    // { lat, lng, accuracy, timestamp }
+    this.jumpCount = 0;
+  }
+
+  update({ lat, lng, accuracy = 15, speedMs = null, timestamp = Date.now() }) {
+    if (typeof lat !== 'number' || typeof lng !== 'number' || !Number.isFinite(lat) || !Number.isFinite(lng)) {
+      return null;
+    }
+    const acc = typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy > 0 ? accuracy : 18;
+    const ts = typeof timestamp === 'number' && Number.isFinite(timestamp) ? timestamp : Date.now();
+
+    // Cold start: accept first reasonably accurate reading
+    if (!this.smoothed) {
+      if (acc > this.coldMaxAccuracyM) return null;
+      this.smoothed = { lat, lng, accuracy: acc, timestamp: ts };
+      this.anchor = { lat, lng, accuracy: acc, timestamp: ts };
+      this.jumpCount = 0;
+      return { lat, lng, accuracy: acc, isStationary: true };
+    }
+
+    // Drop poor-accuracy scatter fixes once locked
+    if (acc > this.lockedMaxAccuracyM) {
+      return null;
+    }
+
+    const dtSec = Math.max(0.25, Math.min(30, (ts - this.smoothed.timestamp) / 1000));
+    const distFromSmoothM = distanceKm([this.smoothed.lat, this.smoothed.lng], [lat, lng]) * 1000;
+    const impliedSpeedMs = distFromSmoothM / dtSec;
+
+    // Reject impossible teleport spikes (unless confirmed by 3 consecutive fixes)
+    if (impliedSpeedMs > this.maxJumpSpeedMs && distFromSmoothM > 35) {
+      this.jumpCount += 1;
+      if (this.jumpCount < 3) {
+        return null;
+      }
+      // Confirmed relocation (e.g. reopened in another town) — re-anchor cleanly
+      this.jumpCount = 0;
+      this.smoothed = { lat, lng, accuracy: acc, timestamp: ts };
+      this.anchor = { lat, lng, accuracy: acc, timestamp: ts };
+      return { lat, lng, accuracy: acc, isStationary: false };
+    }
+    this.jumpCount = 0;
+
+    // Stationary dead-zone: suppress small GPS wobble around the anchor
+    const distFromAnchorM = distanceKm([this.anchor.lat, this.anchor.lng], [lat, lng]) * 1000;
+    const deadZoneM = Math.max(this.minDeadZoneM, Math.min(14, acc * 0.48));
+    const speedLooksStill = speedMs === null || speedMs < this.stationarySpeedMs;
+
+    if (distFromAnchorM < deadZoneM && speedLooksStill) {
+      // Gently refine the anchor only if the new reading has strictly better accuracy
+      if (acc < this.anchor.accuracy) {
+        this.anchor = {
+          lat: this.anchor.lat * 0.7 + lat * 0.3,
+          lng: this.anchor.lng * 0.7 + lng * 0.3,
+          accuracy: acc,
+          timestamp: ts
+        };
+      }
+      this.smoothed.timestamp = ts;
+      return {
+        lat: this.anchor.lat,
+        lng: this.anchor.lng,
+        accuracy: Math.min(this.anchor.accuracy, acc),
+        isStationary: true
+      };
+    }
+
+    // Accuracy-weighted adaptive smoothing (tighter when accurate, calmer when noisy)
+    const accFactor = Math.max(0.6, acc / 6.0);
+    const baseGain = dtSec / (dtSec + accFactor);
+    const speedBoost = speedMs !== null && speedMs > 1.8 ? 0.16 : 0;
+    const alpha = Math.max(0.16, Math.min(0.76, baseGain + speedBoost));
+
+    const nextLat = this.smoothed.lat + (lat - this.smoothed.lat) * alpha;
+    const nextLng = this.smoothed.lng + (lng - this.smoothed.lng) * alpha;
+    this.smoothed = { lat: nextLat, lng: nextLng, accuracy: acc, timestamp: ts };
+    this.anchor = { lat: nextLat, lng: nextLng, accuracy: acc, timestamp: ts };
+
+    return { lat: nextLat, lng: nextLng, accuracy: acc, isStationary: false };
+  }
 }
 
 export const SPEED_WARN_MS = 6.7;       // ~15 mph
