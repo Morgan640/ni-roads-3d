@@ -18,44 +18,44 @@ const OVERPASS_ENDPOINTS = [
 
 const PALETTES = {
   day: {
-    roof: [232, 244, 250],
-    roofAlt: [216, 236, 246],
-    roofEdge: 'rgba(255, 255, 255, 0.72)',
-    wallLit: [198, 222, 236],
-    wallShade: [148, 178, 198],
-    wallStroke: 'rgba(51, 84, 110, 0.34)',
-    shadow: 'rgba(14, 38, 60, 0.22)',
-    window: 'rgba(110, 168, 206, 0.42)'
+    roof: [224, 240, 250],
+    roofAlt: [204, 226, 244],
+    roofEdge: 'rgba(255, 255, 255, 0.80)',
+    wallLit: [184, 212, 232],
+    wallShade: [132, 164, 190],
+    wallStroke: 'rgba(42, 74, 102, 0.30)',
+    shadow: 'rgba(12, 32, 56, 0.20)',
+    window: 'rgba(104, 166, 210, 0.36)'
   },
   night: {
-    roof: [36, 54, 96],
-    roofAlt: [28, 44, 82],
-    roofEdge: 'rgba(125, 211, 252, 0.42)',
-    wallLit: [30, 48, 86],
-    wallShade: [18, 29, 58],
-    wallStroke: 'rgba(56, 189, 248, 0.22)',
-    shadow: 'rgba(2, 6, 23, 0.42)',
-    window: 'rgba(253, 224, 118, 0.56)'
+    roof: [116, 140, 178],
+    roofAlt: [96, 122, 162],
+    roofEdge: 'rgba(216, 234, 255, 0.56)',
+    wallLit: [74, 98, 138],
+    wallShade: [46, 66, 104],
+    wallStroke: 'rgba(125, 180, 235, 0.26)',
+    shadow: 'rgba(4, 10, 32, 0.40)',
+    window: 'rgba(253, 232, 166, 0.48)'
   },
   dusk: {
-    roof: [216, 192, 206],
-    roofAlt: [196, 172, 194],
-    roofEdge: 'rgba(253, 186, 116, 0.58)',
-    wallLit: [168, 138, 166],
-    wallShade: [104, 84, 122],
-    wallStroke: 'rgba(76, 29, 109, 0.32)',
-    shadow: 'rgba(30, 20, 56, 0.30)',
-    window: 'rgba(253, 214, 116, 0.55)'
+    roof: [128, 148, 188],
+    roofAlt: [108, 128, 172],
+    roofEdge: 'rgba(220, 236, 255, 0.58)',
+    wallLit: [84, 106, 148],
+    wallShade: [54, 72, 114],
+    wallStroke: 'rgba(148, 186, 235, 0.28)',
+    shadow: 'rgba(10, 18, 48, 0.36)',
+    window: 'rgba(253, 224, 152, 0.46)'
   },
   rain: {
-    roof: [182, 202, 218],
-    roofAlt: [166, 186, 204],
-    roofEdge: 'rgba(226, 240, 255, 0.54)',
-    wallLit: [148, 170, 190],
-    wallShade: [104, 126, 148],
-    wallStroke: 'rgba(30, 54, 82, 0.38)',
-    shadow: 'rgba(12, 28, 48, 0.28)',
-    window: 'rgba(186, 222, 246, 0.42)'
+    roof: [158, 182, 206],
+    roofAlt: [140, 164, 190],
+    roofEdge: 'rgba(226, 240, 255, 0.58)',
+    wallLit: [122, 146, 172],
+    wallShade: [84, 106, 134],
+    wallStroke: 'rgba(30, 54, 82, 0.34)',
+    shadow: 'rgba(10, 24, 44, 0.26)',
+    window: 'rgba(186, 222, 246, 0.38)'
   }
 };
 
@@ -103,6 +103,7 @@ export class Buildings3DLayer {
     this.weather = 'cloudy';
     this.timeOfDay = 'day';
     this.tiltFactor = 0;
+    this.yawDeg = 0;
     this.enabled = true;
 
     this.tileCache = this._loadCache();
@@ -176,11 +177,12 @@ export class Buildings3DLayer {
     this.scheduleRender();
   }
 
-  setAtmosphere({ theme, weather, timeOfDay, tiltFactor }) {
+  setAtmosphere({ theme, weather, timeOfDay, tiltFactor, yawDeg }) {
     if (theme) this.theme = theme;
     if (weather) this.weather = weather;
     if (timeOfDay) this.timeOfDay = timeOfDay;
     if (typeof tiltFactor === 'number') this.tiltFactor = tiltFactor;
+    if (typeof yawDeg === 'number' && Number.isFinite(yawDeg)) this.yawDeg = yawDeg;
     this.scheduleRender();
   }
 
@@ -193,7 +195,8 @@ export class Buildings3DLayer {
 
   resize() {
     const size = this.map.getSize();
-    const maxDpr = this.ecoMode ? 1.0 : 1.5;
+    const isLarge = Math.max(size.x, size.y) > 1000;
+    const maxDpr = this.ecoMode ? 1.0 : (isLarge ? 1.25 : 1.5);
     const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.canvas.width = Math.max(1, Math.floor(size.x * dpr));
     this.canvas.height = Math.max(1, Math.floor(size.y * dpr));
@@ -340,21 +343,32 @@ export class Buildings3DLayer {
 
     const pal = this._pickPalette();
     const vanishX = w * 0.5;
-    const vanishY = h * 0.60;
+    const vanishY = h * 0.5;
     const pad = 110;
 
-    // Collect on-screen buildings and sort back-to-front (north -> south)
+    // Exact screen-up & screen-right basis vectors inside the rotateZ(yawDeg) layer
+    const yawRad = (this.yawDeg * Math.PI) / 180;
+    const sinY = Math.sin(yawRad);
+    const cosY = Math.cos(yawRad);
+    const upX = -sinY;
+    const upY = -cosY;
+    const rightX = cosY;
+    const rightY = -sinY;
+
+    // Collect on-screen buildings and sort back-to-front along rotated screen-Y
     const visible = [];
     for (let i = 0; i < this.activeBuildings.length; i++) {
       const b = this.activeBuildings[i];
       const cp = this.map.latLngToContainerPoint([b.cx, b.cy]);
       if (cp.x < -pad || cp.x > w + pad || cp.y < -pad || cp.y > h + pad) continue;
-      visible.push({ b, cyPx: cp.y });
+      // Rotate into screen-vertical depth (smaller depth = further toward horizon)
+      const depth = cp.x * sinY + cp.y * cosY;
+      visible.push({ b, depth });
     }
-    visible.sort((a, b) => a.cyPx - b.cyPx);
+    visible.sort((a, b) => a.depth - b.depth);
 
-    // Cap on super wide views so phones always stay silky & cool
-    const maxCount = this.ecoMode ? 160 : 360;
+    // Cap count so phones stay silky & cool even on overscanned rotating canvas
+    const maxCount = this.ecoMode ? 240 : 520;
     const list = visible.length > maxCount ? visible.slice(visible.length - maxCount) : visible;
 
     ctx.save();
@@ -368,7 +382,8 @@ export class Buildings3DLayer {
       const { b } = list[i];
       const pts = b.pts;
       const n = pts.length;
-      const heightPx = Math.min(88, Math.max(8, (b.h / Math.max(metersPerPx, 0.08)) * 2.45 * extrudeStrength));
+      // Low sleek reference-matched heights so town extends smoothly to misty horizon
+      const heightPx = Math.min(54, Math.max(7, (b.h / Math.max(metersPerPx, 0.08)) * 1.55 * extrudeStrength));
 
       const base = new Array(n);
       const roof = new Array(n);
@@ -376,32 +391,34 @@ export class Buildings3DLayer {
       for (let j = 0; j < n; j++) {
         const p = this.map.latLngToContainerPoint(pts[j]);
         base[j] = p;
-        // Perspective push: slightly outward from camera vanishing point + straight upward
-        const dx = (p.x - vanishX) * 0.00058 * heightPx;
-        const dy = (p.y - vanishY) * 0.00042 * heightPx;
+        // Extrude straight toward screen-up + subtle perspective push outward from center
+        const dx = (p.x - vanishX) * 0.00042 * heightPx + upX * heightPx;
+        const dy = (p.y - vanishY) * 0.00042 * heightPx + upY * heightPx;
         roof[j] = {
           x: p.x + dx,
-          y: p.y - heightPx + dy
+          y: p.y + dy
         };
       }
 
-      // 1. Soft diagonal ground contact shadow
+      // 1. Soft diagonal ground contact shadow (always cast toward screen down-left)
       ctx.fillStyle = pal.shadow;
       ctx.beginPath();
-      const sDx = -heightPx * 0.24;
-      const sDy = heightPx * 0.16;
+      const sDx = (-0.26 * rightX - 0.14 * upX) * heightPx;
+      const sDy = (-0.26 * rightY - 0.14 * upY) * heightPx;
       ctx.moveTo(base[0].x + sDx, base[0].y + sDy);
       for (let j = 1; j < n; j++) ctx.lineTo(base[j].x + sDx, base[j].y + sDy);
       ctx.closePath();
       ctx.fill();
 
-      // 2. Extruded side walls sorted back-to-front (north -> south) for crisp 3D occlusion
+      // 2. Extruded side walls sorted back-to-front along rotated screen-Y
       const edgeOrder = [];
       for (let j = 0; j < n; j++) {
         const k = (j + 1) % n;
-        edgeOrder.push({ j, k, midY: (base[j].y + base[k].y) * 0.5 });
+        const mx = (base[j].x + base[k].x) * 0.5;
+        const my = (base[j].y + base[k].y) * 0.5;
+        edgeOrder.push({ j, k, midDepth: mx * sinY + my * cosY });
       }
-      edgeOrder.sort((u, v) => u.midY - v.midY);
+      edgeOrder.sort((u, v) => u.midDepth - v.midDepth);
 
       for (let eIdx = 0; eIdx < edgeOrder.length; eIdx++) {
         const { j, k } = edgeOrder[eIdx];
@@ -410,17 +427,19 @@ export class Buildings3DLayer {
         const ra = roof[j];
         const rc = roof[k];
 
-        // Basic facing normal check for warm sunlit vs cool shaded face
         const ex = c.x - a.x;
         const ey = c.y - a.y;
         const len = Math.hypot(ex, ey);
         if (len < 1.2) continue;
-        // Draw lower/visible walls smoothly (simple depth cue from edge angle)
-        const sunDot = (-ey * 0.72 + ex * 0.69) / len;
+
+        // Transform edge direction into screen space for consistent directional lighting
+        const sEx = ex * rightX + ey * rightY;
+        const sEy = ex * (-upX) + ey * (-upY);
+        const sunDot = (-sEy * 0.72 + sEx * 0.69) / len;
         const shade = sunDot > 0 ? 0.96 + sunDot * 0.10 : 0.86 + (1 + sunDot) * 0.10;
         const wallBase = sunDot > -0.1 ? pal.wallLit : pal.wallShade;
 
-        ctx.fillStyle = rgbStr(wallBase, shade, 0.95);
+        ctx.fillStyle = rgbStr(wallBase, shade, 0.94);
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(c.x, c.y);
@@ -442,7 +461,6 @@ export class Buildings3DLayer {
           for (let r = 1; r <= rows; r++) {
             const vf = r / (rows + 1);
             for (let col = 1; col <= cols; col++) {
-              // Skip a few windows deterministically at night so it feels lived-in
               if (drawNightGlow && ((i * 7 + j * 3 + r * 5 + col * 11) % 3 === 0)) continue;
               const uf = col / (cols + 1);
               const wx = a.x + (c.x - a.x) * uf + (ra.x - a.x) * vf;
@@ -453,7 +471,7 @@ export class Buildings3DLayer {
         }
       }
 
-      // 3. Sunlit 3D roof cap + crisp bevel edge highlight
+      // 3. Sunlit 3D roof cap + crisp pale bevel edge highlight
       ctx.fillStyle = rgbStr(b.tall ? pal.roofAlt : pal.roof, 1, 0.96);
       ctx.beginPath();
       ctx.moveTo(roof[0].x, roof[0].y);
@@ -462,7 +480,7 @@ export class Buildings3DLayer {
       ctx.fill();
 
       ctx.strokeStyle = pal.roofEdge;
-      ctx.lineWidth = 1.1;
+      ctx.lineWidth = 1.05;
       ctx.stroke();
     }
 

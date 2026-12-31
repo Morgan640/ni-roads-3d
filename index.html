@@ -83,28 +83,51 @@
   <div id="app-shell">
     <!-- Full-screen Map Viewport -->
     <main id="map-stage" aria-label="Northern Ireland exploration map">
-      <div id="map-tilt-layer">
-        <div id="map"></div>
-        <canvas id="fog-canvas" aria-hidden="true"></canvas>
-        <canvas id="buildings-canvas" aria-hidden="true"></canvas>
-        <canvas id="fx-canvas" aria-hidden="true"></canvas>
+      <!-- Distant Cloudy Sky Horizon & Misty Hills (like Pokémon GO 3rd-person camera) -->
+      <div id="sky-backdrop" aria-hidden="true">
+        <div class="sky-clouds sky-clouds-back"></div>
+        <div class="sky-clouds sky-clouds-front"></div>
+        <div class="sky-stars"></div>
+        <svg class="sky-hills" viewBox="0 0 430 140" preserveAspectRatio="none" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M0 90 Q70 46 150 74 T310 62 T430 80 L430 140 L0 140 Z" fill="var(--hill-far, rgba(38, 62, 108, 0.72))"/>
+          <path d="M0 106 Q110 72 220 96 T430 84 L430 140 L0 140 Z" fill="var(--hill-near, rgba(24, 48, 88, 0.92))"/>
+        </svg>
       </div>
+
+      <div id="map-tilt-layer">
+        <div id="map-yaw-layer">
+          <div id="map"></div>
+          <canvas id="fog-canvas" aria-hidden="true"></canvas>
+          <canvas id="buildings-canvas" aria-hidden="true"></canvas>
+          <canvas id="fx-canvas" aria-hidden="true"></canvas>
+        </div>
+      </div>
+
       <div id="horizon-fade" aria-hidden="true"></div>
+
+      <!-- Screen-space crisp upright 3rd-person trainer & wide radar rings -->
+      <div id="player-screen-rig" aria-hidden="true">
+        <div class="screen-radar-outer"></div>
+        <div class="screen-radar-pulse"></div>
+        <div class="screen-cast-shadow"></div>
+        <div id="screen-player-avatar" class="screen-player-avatar"></div>
+      </div>
+
       <canvas id="weather-canvas" aria-hidden="true"></canvas>
       <div id="map-attribution" class="map-attribution">Tiles &copy; Esri &amp; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></div>
     </main>
 
     <!-- Top Floating HUD -->
     <header class="hud-top">
-      <div class="hud-brand-pill" id="brand-pill" role="button" tabindex="0" title="Open Stats &amp; Menu">
-        <img src="./assets/icon-192.png" alt="NI Roads 3D" class="brand-icon" />
+      <div class="hud-brand-pill compact-stats" id="brand-pill" role="button" tabindex="0" title="Open Stats &amp; Menu">
+        <img src="./assets/icon-192.png" alt="Stats" class="brand-icon" />
         <div class="brand-text">
-          <h1 class="brand-title">NI Roads 3D</h1>
-          <div class="brand-sub">
+          <div class="brand-sub brand-sub-primary">
             <span id="hud-progress-count">Loading…</span>
             <span class="dot-sep">·</span>
             <span id="hud-progress-pct">0%</span>
-            <span class="dot-sep hud-dist-sep">·</span>
+          </div>
+          <div class="brand-sub-meta">
             <span id="hud-distance-chip" class="hud-distance-chip">0.00 km</span>
           </div>
         </div>

@@ -92,18 +92,18 @@ export class FogOfWar {
     ctx.globalCompositeOperation = 'source-over';
     const grad = ctx.createRadialGradient(w * 0.5, h * 0.5, w * 0.12, w * 0.5, h * 0.5, Math.max(w, h) * 0.85);
     if (this.theme === 'dark') {
-      grad.addColorStop(0, `rgba(18, 28, 56, ${this.opacity * 0.62})`);
-      grad.addColorStop(1, `rgba(9, 14, 34, ${Math.min(0.84, this.opacity + 0.14)})`);
+      grad.addColorStop(0, `rgba(28, 52, 108, ${this.opacity * 0.44})`);
+      grad.addColorStop(1, `rgba(18, 34, 78, ${Math.min(0.68, this.opacity + 0.06)})`);
     } else if (this.theme === 'topo') {
-      grad.addColorStop(0, `rgba(26, 54, 48, ${this.opacity * 0.54})`);
-      grad.addColorStop(1, `rgba(16, 38, 36, ${Math.min(0.76, this.opacity + 0.08)})`);
+      grad.addColorStop(0, `rgba(26, 54, 48, ${this.opacity * 0.48})`);
+      grad.addColorStop(1, `rgba(16, 38, 36, ${Math.min(0.70, this.opacity + 0.06)})`);
     } else if (this.theme === 'trails') {
-      grad.addColorStop(0, `rgba(24, 58, 52, ${this.opacity * 0.50})`);
-      grad.addColorStop(1, `rgba(14, 42, 46, ${Math.min(0.74, this.opacity + 0.08)})`);
+      grad.addColorStop(0, `rgba(24, 58, 52, ${this.opacity * 0.44})`);
+      grad.addColorStop(1, `rgba(14, 42, 46, ${Math.min(0.68, this.opacity + 0.06)})`);
     } else {
-      // Crisp cool sky-teal mist so sunlit emerald parks, blue water & 3D roads pop vividly
-      grad.addColorStop(0, `rgba(38, 76, 98, ${this.opacity * 0.42})`);
-      grad.addColorStop(1, `rgba(20, 48, 76, ${Math.min(0.72, this.opacity + 0.10)})`);
+      // Crisp luminous cool indigo-teal mist so emerald parks & cobalt roads pop vividly
+      grad.addColorStop(0, `rgba(38, 72, 122, ${this.opacity * 0.30})`);
+      grad.addColorStop(1, `rgba(26, 52, 98, ${Math.min(0.56, this.opacity * 0.82)})`);
     }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);

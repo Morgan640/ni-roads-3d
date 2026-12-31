@@ -193,6 +193,8 @@ let targetBeaconMarker = null;
 let playerMarker = null;
 let accuracyCircle = null;
 let lastMarkerSig = '';
+let lastScreenAvatarSig = '';
+let cameraYawDeg = 0;
 let lastRoadZoomBucket = null;
 let currentHeading = 0;
 let displayHeadingDeg = 0;
@@ -296,10 +298,72 @@ function weatherIconSvg(condition) {
 }
 
 // ── Auto 3D Perspective (Pokémon GO street angle, flattens to 2D zoomed out) ──
-const TILT_START_ZOOM = 12.6; // ≤ 12.6 is completely flat 2D
-const TILT_FULL_ZOOM = 16.5;  // ≥ 16.5 reaches full 3D overworld angle
-const TILT_MAX_DEG = 46;
-const TILT_MAX_SCALE = 1.32;
+const TILT_START_ZOOM = 13.0; // ≤ 13.0 is completely flat 2D
+const TILT_FULL_ZOOM = 17.0;  // ≥ 17.0 reaches full over-the-shoulder street angle
+const TILT_MAX_DEG = 52;
+const TILT_MAX_SCALE = 1.62;
+
+function isStreetOrbitMode() {
+  return Boolean(map && state.settings.map3dEnabled !== false && followPlayer && map.getZoom() >= 14.2);
+}
+
+function setCameraYaw(deg, instant = false) {
+  if (!Number.isFinite(deg)) return;
+  cameraYawDeg = deg;
+  const stage = $('map-stage');
+  if (instant && stage) {
+    stage.classList.add('yaw-anim-off');
+  }
+  document.documentElement.style.setProperty('--map-yaw', `${cameraYawDeg.toFixed(2)}deg`);
+  if (buildings3d) {
+    buildings3d.setAtmosphere({ yawDeg: cameraYawDeg });
+  }
+  // Keep compass dial reading accurately reflect the camera look heading
+  const normalizedHeading = (((-cameraYawDeg) % 360) + 360) % 360;
+  const needle = $('compass-needle');
+  const degEl = $('compass-deg');
+  if (needle) needle.style.transform = `rotate(${cameraYawDeg.toFixed(1)}deg)`;
+  if (degEl) degEl.textContent = `${String(Math.round(normalizedHeading) % 360).padStart(3, '0')}°`;
+
+  if (instant && stage) {
+    void stage.offsetWidth;
+    stage.classList.remove('yaw-anim-off');
+  }
+}
+
+function syncScreenPlayerRig() {
+  const rig = $('player-screen-rig');
+  const avatarSlot = $('screen-player-avatar');
+  const stage = $('map-stage');
+  const active = isStreetOrbitMode();
+
+  if (rig) rig.classList.toggle('is-active', active);
+  if (stage) stage.classList.toggle('orbit-mode', active);
+
+  // In 3D street mode, horizontal finger drag orbits 360° around the player instead of panning away
+  if (map && map.dragging) {
+    if (active && map.dragging.enabled()) {
+      map.dragging.disable();
+    } else if (!active && !map.dragging.enabled()) {
+      map.dragging.enable();
+    }
+  }
+
+  // Hide flat Leaflet playerMarker while crisp screen-space avatar is active so there's no double avatar
+  if (playerMarker) {
+    playerMarker.setOpacity(active ? 0 : 1);
+  }
+
+  if (avatarSlot) {
+    const ch = state.character || DEFAULT_CHARACTER;
+    const sig = `${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}`;
+    if (sig !== lastScreenAvatarSig) {
+      lastScreenAvatarSig = sig;
+      avatarSlot.innerHTML = renderExplorerSvg(ch, { size: 120, showShadow: false, view: 'back' });
+    }
+    avatarSlot.classList.toggle('walking', isPlayerMoving);
+  }
+}
 
 function updateMapTilt(instant = false) {
   if (!map) return;
@@ -319,13 +383,20 @@ function updateMapTilt(instant = false) {
   root.setProperty('--map-tilt', `${deg.toFixed(2)}deg`);
   root.setProperty('--map-scale', `${scale.toFixed(4)}`);
   root.setProperty('--tilt-factor', `${factor.toFixed(3)}`);
-  if (buildings3d) buildings3d.setAtmosphere({ tiltFactor: factor });
+  if (buildings3d) buildings3d.setAtmosphere({ tiltFactor: factor, yawDeg: cameraYawDeg });
 
   if (instant && stage) {
     // Force reflow before re-enabling transitions
     void stage.offsetWidth;
     stage.classList.remove('tilt-anim-off');
   }
+
+  // Smoothly reset yaw to North when dropping back to flat 2D
+  if (factor < 0.08 && Math.abs(cameraYawDeg) > 0.5) {
+    setCameraYaw(0, false);
+  }
+
+  syncScreenPlayerRig();
 
   const btn = $('tilt-toggle-btn');
   const is3d = enabled && factor > 0.05;
@@ -364,7 +435,7 @@ function applyMapTheme(themeId) {
     tileLayer = null;
   }
   if (map) {
-    const opts = { maxZoom: 19 };
+    const opts = { maxNativeZoom: 19, maxZoom: 20 };
     if (theme.subdomains) opts.subdomains = theme.subdomains;
     tileLayer = L.tileLayer(theme.url, opts).addTo(map);
   }
@@ -444,6 +515,7 @@ function guideToRoad(road, announce = true) {
 
   followPlayer = false;
   $('recenter-btn')?.classList.remove('active');
+  syncScreenPlayerRig();
   map.fitBounds(L.latLngBounds(road.coords), { padding: [96, 96], maxZoom: 17 });
   roadLayers.get(road.id)?.openPopup();
 
@@ -467,7 +539,7 @@ function initMap() {
     center: AREA_CENTER,
     zoom: 14,
     minZoom: 9,
-    maxZoom: 19,
+    maxZoom: 20,
     zoomControl: false,
     preferCanvas: true
   });
@@ -489,13 +561,70 @@ function initMap() {
 
   document.documentElement.style.setProperty('--road-red', sanitizeHexColor(state.settings.roadColor));
 
-  // Pause auto-follow if the user manually pans/drags the map to look around
+  // Pause auto-follow if the user manually pans/drags the map to look around (when not in 3D orbit mode)
   map.on('dragstart', () => {
+    if (isStreetOrbitMode()) return;
     if (followPlayer) {
       followPlayer = false;
       $('recenter-btn').classList.remove('active');
+      syncScreenPlayerRig();
     }
   });
+
+  // 360° touch / finger / mouse horizontal drag orbits the 3D camera smoothly around the player
+  const stageEl = $('map-stage');
+  if (stageEl) {
+    let pointerId = null;
+    let startX = 0;
+    let startYaw = 0;
+    let moved = false;
+    let suppressNextClick = false;
+    const isInteractiveTarget = (el) => Boolean(
+      el && el.closest && el.closest('.leaflet-popup, .leaflet-popup-pane, .hud-top, .hud-right, .hud-bottom, .menu-drawer, .modal-backdrop, #auth-gate, #speed-warning-modal, button, a, input, select')
+    );
+
+    stageEl.addEventListener('pointerdown', (e) => {
+      if (!isStreetOrbitMode()) return;
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+      if (isInteractiveTarget(e.target)) return;
+      pointerId = e.pointerId;
+      startX = e.clientX;
+      startYaw = cameraYawDeg;
+      moved = false;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (pointerId === null || e.pointerId !== pointerId) return;
+      const dx = e.clientX - startX;
+      if (!moved && Math.abs(dx) < 5) return;
+      if (!moved) {
+        moved = true;
+        stageEl.classList.add('orbit-dragging');
+      }
+      setCameraYaw(startYaw - dx * 0.45, true);
+    });
+
+    const endOrbit = (e) => {
+      if (pointerId === null || (e && e.pointerId !== pointerId)) return;
+      pointerId = null;
+      stageEl.classList.remove('orbit-dragging');
+      if (moved) {
+        suppressNextClick = true;
+        setTimeout(() => { suppressNextClick = false; }, 120);
+      }
+      moved = false;
+    };
+
+    window.addEventListener('pointerup', endOrbit);
+    window.addEventListener('pointercancel', endOrbit);
+    stageEl.addEventListener('click', (e) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    }, true);
+  }
 
   // Smoothly tilt between 2D (zoomed out) and 3D (zoomed in)
   map.on('zoom', () => updateMapTilt());
@@ -522,9 +651,10 @@ function initMap() {
     : [54.8642, -6.2775];
   setPlayerMarker(startPos[0], startPos[1], 0, false);
 
-  // Open right in Pokémon GO-style 3D street view around the player / Ballymena
-  map.setView(startPos, 15.6, { animate: false });
+  // Open right in close Pokémon GO-style 3rd-person street view around the player
+  map.setView(startPos, 17.6, { animate: false });
   updateMapTilt(true);
+  syncScreenPlayerRig();
   buildings3d.ensureBuildingsNear(startPos[0], startPos[1]);
 }
 
@@ -554,7 +684,8 @@ function renderRoads() {
   clearRoadLayers();
   const thresholdPct = Math.round(getCompletionThreshold() * 100);
   const safeColor = sanitizeHexColor(state.settings.roadColor);
-  const isDarkTheme = state.settings.mapTheme === 'dark';
+  const tod = $('map-stage')?.dataset?.time || 'day';
+  const isTwilight = state.settings.mapTheme === 'dark' || tod === 'dusk' || tod === 'night';
   const scale = getRoadZoomScale();
   lastRoadZoomBucket = map ? Math.round(map.getZoom() * 2) : null;
 
@@ -567,8 +698,8 @@ function renderRoads() {
     if (isDone) {
       // 3D raised bevel sidewalk/curb wall around completed Pokémon GO-style lane
       const halo = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(255, 255, 255, 0.42)' : 'rgba(15, 23, 42, 0.78)',
-        weight: baseW + 5.8,
+        color: isTwilight ? 'rgba(218, 198, 190, 0.76)' : 'rgba(15, 23, 42, 0.78)',
+        weight: baseW + 6.4,
         opacity: 0.96,
         lineCap: 'round',
         lineJoin: 'round',
@@ -580,7 +711,7 @@ function renderRoads() {
       // Vibrant glossy road surface
       const baseLine = L.polyline(segments, {
         color: safeColor,
-        weight: baseW + 1.8,
+        weight: baseW + 2.0,
         opacity: 1,
         lineCap: 'round',
         lineJoin: 'round',
@@ -591,7 +722,7 @@ function renderRoads() {
 
       // Crisp specular center lane stripe catching daylight/glow
       const sheen = L.polyline(segments, {
-        color: 'rgba(255, 255, 255, 0.56)',
+        color: 'rgba(255, 255, 255, 0.58)',
         weight: Math.max(1.3, baseW * 0.24),
         opacity: 0.92,
         dashArray: scale >= 1.8 ? `${Math.round(9 * scale)} ${Math.round(7 * scale)}` : null,
@@ -602,11 +733,11 @@ function renderRoads() {
       }).addTo(map);
       roadHighlightLayers.set(road.id, sheen);
     } else {
-      // Clean Pokémon GO-style sidewalk curb + crisp bright paved roadbed
+      // Reference-matched Pokémon GO-style warm tan/slate sidewalk curb + deep cobalt paved roadbed
       const curb = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(56, 189, 248, 0.34)' : 'rgba(18, 92, 114, 0.52)',
-        weight: Math.max(3.8, baseW + 2.2),
-        opacity: 0.88,
+        color: isTwilight ? 'rgba(176, 152, 148, 0.84)' : 'rgba(22, 102, 128, 0.56)',
+        weight: Math.max(4.6, baseW + 3.4),
+        opacity: 0.92,
         lineCap: 'round',
         lineJoin: 'round',
         interactive: false,
@@ -615,9 +746,9 @@ function renderRoads() {
       roadHaloLayers.set(road.id, curb);
 
       const baseLine = L.polyline(segments, {
-        color: isDarkTheme ? 'rgba(30, 58, 102, 0.88)' : 'rgba(241, 250, 255, 0.84)',
-        weight: Math.max(2.2, baseW * 0.72),
-        opacity: 0.92,
+        color: isTwilight ? 'rgba(42, 68, 144, 0.94)' : 'rgba(241, 250, 255, 0.86)',
+        weight: Math.max(2.6, baseW * 0.80),
+        opacity: 0.96,
         lineCap: 'round',
         lineJoin: 'round',
         pane: 'overlayPane'
@@ -782,6 +913,7 @@ function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters =
       playerMarker.setIcon(buildCharacterIcon(headingDeg, walking, view));
     }
   }
+  syncScreenPlayerRig();
 
   // Show exact GPS accuracy ring around the character when live GPS provides it
   if (typeof accuracyMeters === 'number' && accuracyMeters > 0) {
@@ -804,9 +936,11 @@ function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters =
 
 function markCharacterMoving() {
   isPlayerMoving = true;
+  syncScreenPlayerRig();
   clearTimeout(movingIdleTimer);
   movingIdleTimer = setTimeout(() => {
     isPlayerMoving = false;
+    syncScreenPlayerRig();
     if (playerMarker) {
       const ll = playerMarker.getLatLng();
       setPlayerMarker(ll.lat, ll.lng, currentHeading, false);
@@ -915,6 +1049,9 @@ function updateCompass(headingDeg, { smooth = false } = {}) {
   } else {
     currentHeading = target;
   }
+
+  // Keep compass dial synced to manual camera orbit when rotated away from North
+  if (isStreetOrbitMode() && Math.abs(cameraYawDeg) > 1) return;
 
   // Unwrap display angle so crossing 359° -> 1° rotates +2° instead of -358°!
   const step = shortestAngleDelta(displayHeadingDeg, currentHeading);
@@ -1769,6 +1906,8 @@ function renderStyleTab(body) {
 
 function refreshPlayerCharacterVisuals() {
   updateMiniAvatar();
+  lastScreenAvatarSig = '';
+  syncScreenPlayerRig();
   if (playerMarker) {
     const ll = playerMarker.getLatLng();
     setPlayerMarker(ll.lat, ll.lng, currentHeading, isPlayerMoving);
@@ -2695,15 +2834,18 @@ function bindEvents() {
   // Random Unexplored Street Roulette FAB
   $('roulette-fab-btn').onclick = spinRoadRoulette;
 
-  // Compass button requests orientation/compass sensor permission on iOS/Android
+  // Compass button resets orbit camera smoothly back to North & requests sensor permissions
   $('compass-btn').onclick = async () => {
     soundEngine.unlock();
+    if (Math.abs(cameraYawDeg) > 0.5) {
+      setCameraYaw(0, false);
+    }
     const ok = await sensors.enableOrientation();
     showToast({
       type: 'achievement',
       icon: '🧭',
       kicker: 'Compass & Tilt Sensors',
-      title: ok ? 'Live compass & flip-saver enabled' : 'Compass uses GPS / movement heading'
+      title: ok ? 'Camera North · Live compass enabled' : 'Camera reset North'
     });
   };
 
@@ -2734,8 +2876,9 @@ function bindEvents() {
     markSettingsModified();
     saveState(state);
     $('recenter-btn').classList.add('active');
+    syncScreenPlayerRig();
     if (playerMarker) {
-      map.flyTo(playerMarker.getLatLng(), Math.max(map.getZoom(), 16), { duration: 0.55 });
+      map.flyTo(playerMarker.getLatLng(), Math.max(map.getZoom(), 17.6), { duration: 0.55 });
     } else {
       map.fitBounds(AREA_BOUNDS, { padding: getViewportFitPadding() });
     }
@@ -3079,10 +3222,16 @@ function syncStageAtmosphere(condition) {
   if (!stage) return;
   const h = new Date().getHours();
   const tod = h >= 5 && h < 8 ? 'dawn' : h >= 8 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'dusk' : 'night';
+  const prevTod = stage.dataset.time;
+  const prevTwilight = prevTod === 'dusk' || prevTod === 'night';
+  const nextTwilight = tod === 'dusk' || tod === 'night';
   stage.dataset.time = tod;
   stage.dataset.weather = condition || 'cloudy';
   if (buildings3d) {
-    buildings3d.setAtmosphere({ weather: condition || 'cloudy', timeOfDay: tod });
+    buildings3d.setAtmosphere({ weather: condition || 'cloudy', timeOfDay: tod, yawDeg: cameraYawDeg });
+  }
+  if (map && (prevTod ? prevTwilight !== nextTwilight : nextTwilight)) {
+    updateRoadStyles();
   }
 }
 
