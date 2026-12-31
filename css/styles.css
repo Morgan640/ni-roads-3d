@@ -451,13 +451,7 @@ html, body {
   font-size: 12px;
   font-weight: 500;
   box-shadow: var(--shadow-hud);
-  cursor: pointer;
-  transition: border-color 0.2s ease, background 0.2s ease;
-}
-
-.hud-pill:hover {
-  border-color: var(--border-strong);
-  background: rgba(26, 32, 41, 0.9);
+  cursor: default;
 }
 
 .weather-icon {
@@ -2000,6 +1994,22 @@ input[type="range"] {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.drive-card.slim {
+  max-width: 480px;
+  padding: 11px 16px;
+}
+
+.drive-card.slim .drive-status-row {
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.drive-card.slim .active-road-name {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 .bottom-total-dist {

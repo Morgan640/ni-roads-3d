@@ -13,7 +13,6 @@ export const DEFAULT_SETTINGS = {
   hapticsEnabled: true,
   batterySaverAuto: true,
   weatherEffects: true,
-  weatherOverride: 'live', // 'live' | 'clear' | 'drizzle' | 'rain' | 'heavy_rain' | 'thunder' | 'snow' | 'fog'
   mapTheme: 'atlas',        // 'atlas' | 'dark' | 'trails' | 'topo'
   fogOpacity: 0.56,
   revealRadiusMeters: 80,   // Street-level reveal halo around character
@@ -23,8 +22,7 @@ export const DEFAULT_SETTINGS = {
   units: 'km',              // 'km' | 'mi'
   followPlayer: true,
   map3dEnabled: true,
-  weeklyGoalKm: 10,         // Addictive weekly walking target
-  showPaceRivals: true      // Optional local Ballymena benchmark pace rivals on leaderboard
+  weeklyGoalKm: 10          // Addictive weekly walking target
 };
 
 export function createDefaultState() {
@@ -61,10 +59,6 @@ export function createDefaultState() {
   };
 }
 
-const ALLOWED_WEATHER_OVERRIDES = new Set([
-  'live', 'clear', 'drizzle', 'rain', 'heavy_rain', 'thunder', 'snow', 'fog'
-]);
-
 const ALLOWED_MAP_THEMES = new Set(['atlas', 'dark', 'trails', 'topo']);
 
 export function sanitizeHexColor(color, fallback = DEFAULT_SETTINGS.roadColor) {
@@ -89,7 +83,6 @@ export function sanitizeSettings(raw) {
     hapticsEnabled: typeof s.hapticsEnabled === 'boolean' ? s.hapticsEnabled : DEFAULT_SETTINGS.hapticsEnabled,
     batterySaverAuto: typeof s.batterySaverAuto === 'boolean' ? s.batterySaverAuto : DEFAULT_SETTINGS.batterySaverAuto,
     weatherEffects: typeof s.weatherEffects === 'boolean' ? s.weatherEffects : DEFAULT_SETTINGS.weatherEffects,
-    weatherOverride: ALLOWED_WEATHER_OVERRIDES.has(s.weatherOverride) ? s.weatherOverride : DEFAULT_SETTINGS.weatherOverride,
     mapTheme: ALLOWED_MAP_THEMES.has(s.mapTheme) ? s.mapTheme : DEFAULT_SETTINGS.mapTheme,
     fogOpacity: clampNum(s.fogOpacity, 0.15, 0.92, DEFAULT_SETTINGS.fogOpacity),
     revealRadiusMeters: Math.round(clampNum(s.revealRadiusMeters, 30, 300, DEFAULT_SETTINGS.revealRadiusMeters)),
@@ -99,8 +92,7 @@ export function sanitizeSettings(raw) {
     units: s.units === 'mi' ? 'mi' : 'km',
     followPlayer: typeof s.followPlayer === 'boolean' ? s.followPlayer : DEFAULT_SETTINGS.followPlayer,
     map3dEnabled: typeof s.map3dEnabled === 'boolean' ? s.map3dEnabled : DEFAULT_SETTINGS.map3dEnabled,
-    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm)),
-    showPaceRivals: typeof s.showPaceRivals === 'boolean' ? s.showPaceRivals : DEFAULT_SETTINGS.showPaceRivals
+    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm))
   };
 }
 

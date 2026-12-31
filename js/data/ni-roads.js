@@ -566,53 +566,119 @@ export const LOCAL_LANDMARKS = [
 ];
 
 export const ACHIEVEMENTS = [
-  // Road Milestones
+  // Road Milestones (18)
   { id: 'first-road', title: 'First Street Cleared', desc: 'Complete your first road (90%+ travelled).', target: 1, metric: 'roads', xp: 80 },
+  { id: 'three-roads', title: 'Warming Up', desc: 'Complete 3 streets on foot.', target: 3, metric: 'roads', xp: 110 },
   { id: 'five-roads', title: 'Local Walker', desc: 'Complete 5 streets across the map.', target: 5, metric: 'roads', xp: 150 },
+  { id: 'ten-roads', title: 'Double Digits', desc: 'Complete 10 streets.', target: 10, metric: 'roads', xp: 220 },
   { id: 'fifteen-roads', title: 'Town Explorer', desc: 'Complete 15 roads.', target: 15, metric: 'roads', xp: 300 },
+  { id: 'roads-25', title: 'Quarter Century', desc: 'Complete 25 roads.', target: 25, metric: 'roads', xp: 400 },
+  { id: 'roads-35', title: 'Street Collector', desc: 'Complete 35 roads.', target: 35, metric: 'roads', xp: 500 },
   { id: 'fifty-roads', title: 'Street Sweep', desc: 'Complete 50 roads across County Antrim.', target: 50, metric: 'roads', xp: 600 },
+  { id: 'roads-75', title: 'Neighbourhood Regular', desc: 'Complete 75 roads.', target: 75, metric: 'roads', xp: 850 },
   { id: 'hundred-roads', title: 'Century Club', desc: 'Complete 100 roads!', target: 100, metric: 'roads', xp: 1200 },
+  { id: 'roads-150', title: 'Ballymena Pace Maker', desc: 'Complete 150 roads.', target: 150, metric: 'roads', xp: 1500 },
+  { id: 'roads-200', title: 'Double Century', desc: 'Complete 200 roads.', target: 200, metric: 'roads', xp: 1800 },
   { id: 'roads-250', title: 'Quarter-Thousand', desc: 'Complete 250 roads!', target: 250, metric: 'roads', xp: 2000 },
+  { id: 'roads-350', title: 'Fog Crusher', desc: 'Complete 350 roads.', target: 350, metric: 'roads', xp: 2600 },
   { id: 'roads-500', title: 'Road Warrior 500', desc: 'Complete 500 roads across the map!', target: 500, metric: 'roads', xp: 3500 },
+  { id: 'roads-750', title: 'Antrim Master Mapper', desc: 'Complete 750 roads.', target: 750, metric: 'roads', xp: 4800 },
   { id: 'roads-1000', title: 'Antrim Thousand', desc: 'Complete 1,000 real County Antrim roads!', target: 1000, metric: 'roads', xp: 6000 },
+  { id: 'roads-1250', title: 'Almost Every Lane', desc: 'Complete 1,250 real streets.', target: 1250, metric: 'roads', xp: 8000 },
+
+  // Map Percentage Milestones (11)
+  { id: 'pct-1', title: 'First Spark', desc: 'Clear 1% of all loaded streets.', target: 1, metric: 'pct', xp: 100 },
+  { id: 'pct-2', title: 'Breaking the Fog', desc: 'Clear 2% of all loaded streets.', target: 2, metric: 'pct', xp: 160 },
+  { id: 'pct-5', title: 'Five Percent Club', desc: 'Clear 5% of all loaded streets.', target: 5, metric: 'pct', xp: 320 },
+  { id: 'pct-10', title: 'Decade of Roads', desc: 'Clear 10% of all loaded streets.', target: 10, metric: 'pct', xp: 650 },
+  { id: 'pct-20', title: 'One Fifth Cleared', desc: 'Clear 20% of all loaded streets.', target: 20, metric: 'pct', xp: 1100 },
+  { id: 'pct-30', title: 'Cartographer Rising', desc: 'Clear 30% of all loaded streets.', target: 30, metric: 'pct', xp: 1600 },
+  { id: 'pct-40', title: 'Deep Explorer', desc: 'Clear 40% of all loaded streets.', target: 40, metric: 'pct', xp: 2000 },
   { id: 'halfway', title: 'Halfway There', desc: 'Complete 50% of all loaded streets.', target: 50, metric: 'pct', xp: 2500 },
+  { id: 'pct-65', title: 'Fog Banisher', desc: 'Clear 65% of all loaded streets.', target: 65, metric: 'pct', xp: 4000 },
+  { id: 'pct-80', title: 'Final Stretch', desc: 'Clear 80% of all loaded streets.', target: 80, metric: 'pct', xp: 6500 },
   { id: 'all-roads', title: 'Legend of Antrim', desc: 'Travel every single loaded road in the app!', target: 100, metric: 'pct', xp: 10000 },
 
-  // Priority Town Mastery (Ballymena, Ahoghill, Broughshane)
+  // Town & Area Mastery (28)
+  { id: 'ballymena-1', title: 'Hello Ballymena', desc: 'Complete your first street in Ballymena.', target: 1, metric: 'area:Ballymena', xp: 80 },
+  { id: 'ballymena-10', title: 'Town Centre Stroll', desc: 'Complete 10 streets in Ballymena.', target: 10, metric: 'area:Ballymena', xp: 200 },
   { id: 'ballymena-25', title: 'Ballymena Regular', desc: 'Complete 25 streets in Ballymena.', target: 25, metric: 'area:Ballymena', xp: 350 },
+  { id: 'ballymena-50', title: 'Braid Valley Local', desc: 'Complete 50 streets in Ballymena.', target: 50, metric: 'area:Ballymena', xp: 650 },
   { id: 'ballymena-100', title: 'Ballymena Estate Boss', desc: 'Complete 100 streets & estates in Ballymena.', target: 100, metric: 'area:Ballymena', xp: 1200 },
+  { id: 'ballymena-200', title: 'Seven Towers Legend', desc: 'Complete 200 streets in Ballymena.', target: 200, metric: 'area:Ballymena', xp: 2200 },
+  { id: 'ballymena-300', title: 'Mayor of Ballymena', desc: 'Complete 300 streets in Ballymena.', target: 300, metric: 'area:Ballymena', xp: 3200 },
+  { id: 'ahoghill-1', title: 'Hello Ahoghill', desc: 'Complete your first street in Ahoghill.', target: 1, metric: 'area:Ahoghill', xp: 80 },
+  { id: 'ahoghill-5', title: 'Gracehill Visitor', desc: 'Complete 5 streets in Ahoghill & Gracehill.', target: 5, metric: 'area:Ahoghill', xp: 160 },
   { id: 'ahoghill-15', title: 'Ahoghill Explorer', desc: 'Complete 15 streets in Ahoghill & Gracehill.', target: 15, metric: 'area:Ahoghill', xp: 300 },
+  { id: 'ahoghill-30', title: 'Ahoghill Insider', desc: 'Complete 30 streets in Ahoghill & Gracehill.', target: 30, metric: 'area:Ahoghill', xp: 550 },
+  { id: 'ahoghill-50', title: 'Ahoghill Champion', desc: 'Complete 50 streets in Ahoghill & Gracehill.', target: 50, metric: 'area:Ahoghill', xp: 850 },
+  { id: 'broughshane-1', title: 'Hello Broughshane', desc: 'Complete your first street in Broughshane.', target: 1, metric: 'area:Broughshane', xp: 80 },
+  { id: 'broughshane-5', title: 'Garden Village Walk', desc: 'Complete 5 streets in Broughshane.', target: 5, metric: 'area:Broughshane', xp: 160 },
   { id: 'broughshane-15', title: 'Broughshane Gardener', desc: 'Complete 15 streets in Broughshane.', target: 15, metric: 'area:Broughshane', xp: 300 },
+  { id: 'broughshane-30', title: 'Raceview Regular', desc: 'Complete 30 streets in Broughshane.', target: 30, metric: 'area:Broughshane', xp: 550 },
+  { id: 'broughshane-50', title: 'Slemish Shadow', desc: 'Complete 50 streets in Broughshane.', target: 50, metric: 'area:Broughshane', xp: 850 },
+  { id: 'cullybackey-1', title: 'Maine Crossing', desc: 'Complete a street in Cullybackey.', target: 1, metric: 'area:Cullybackey', xp: 100 },
+  { id: 'cullybackey-10', title: 'Cullybackey Trekker', desc: 'Complete 10 streets in Cullybackey.', target: 10, metric: 'area:Cullybackey', xp: 300 },
+  { id: 'kells-1', title: 'Kells & Connor Hello', desc: 'Complete a street in Kells & Connor.', target: 1, metric: 'area:Kells & Connor', xp: 100 },
+  { id: 'kells-10', title: 'Kells Country Walker', desc: 'Complete 10 streets in Kells & Connor.', target: 10, metric: 'area:Kells & Connor', xp: 300 },
+  { id: 'glens-1', title: 'To the Glens', desc: 'Complete a road in Glens & Coast.', target: 1, metric: 'area:Glens & Coast', xp: 140 },
+  { id: 'glens-5', title: 'Glen Explorer', desc: 'Complete 5 roads in Glens & Coast.', target: 5, metric: 'area:Glens & Coast', xp: 320 },
+  { id: 'ballymoney-1', title: 'Northbound', desc: 'Complete a road in Ballymoney.', target: 1, metric: 'area:Ballymoney', xp: 150 },
+  { id: 'northantrim-1', title: 'North Antrim Step', desc: 'Complete a road in North Antrim.', target: 1, metric: 'area:North Antrim', xp: 150 },
   { id: 'all-three-areas', title: 'Tri-Town Tour', desc: 'Complete at least one road in Ballymena, Ahoghill & Broughshane.', target: 3, metric: 'priorityAreas', xp: 400 },
   { id: 'areas-5', title: 'Mid-Antrim Wanderer', desc: 'Complete roads in 5 different areas.', target: 5, metric: 'areas', xp: 550 },
   { id: 'areas-7', title: 'County Antrim Grand Tour', desc: 'Complete roads in 7 different County Antrim areas.', target: 7, metric: 'areas', xp: 900 },
 
-  // Road Type Challenges
+  // Road Type Challenges (14)
+  { id: 'estates-5', title: 'Cul-de-Sac Curious', desc: 'Complete 5 residential streets.', target: 5, metric: 'residential', xp: 140 },
   { id: 'estates-25', title: 'Estate Sweeper', desc: 'Complete 25 residential housing estate streets.', target: 25, metric: 'residential', xp: 400 },
+  { id: 'estates-50', title: 'Estate Completionist', desc: 'Complete 50 residential streets.', target: 50, metric: 'residential', xp: 750 },
+  { id: 'estates-100', title: 'Pavement King', desc: 'Complete 100 residential streets.', target: 100, metric: 'residential', xp: 1400 },
+  { id: 'estates-200', title: 'Every Avenue', desc: 'Complete 200 residential streets.', target: 200, metric: 'residential', xp: 2400 },
+  { id: 'backroads-3', title: 'Lane Finder', desc: 'Complete 3 unclassified lanes or service roads.', target: 3, metric: 'backroads', xp: 130 },
   { id: 'backroads-15', title: 'Backroad Rebel', desc: 'Complete 15 unclassified lanes & service roads.', target: 15, metric: 'backroads', xp: 350 },
+  { id: 'backroads-40', title: 'Hidden Lane Scout', desc: 'Complete 40 lanes or service roads.', target: 40, metric: 'backroads', xp: 700 },
+  { id: 'mainroads-3', title: 'High Road Starter', desc: 'Complete 3 primary, secondary or trunk roads.', target: 3, metric: 'mainRoads', xp: 150 },
   { id: 'mainroads-10', title: 'Main Road Monarch', desc: 'Complete 10 primary, secondary or trunk roads.', target: 10, metric: 'mainRoads', xp: 350 },
+  { id: 'mainroads-25', title: 'Arterial Boss', desc: 'Complete 25 primary, secondary or trunk roads.', target: 25, metric: 'mainRoads', xp: 750 },
+  { id: 'walkways-1', title: 'Footpath First', desc: 'Complete 1 walkway or living street.', target: 1, metric: 'pedestrian', xp: 100 },
   { id: 'walkways-3', title: 'Pedestrian Pioneer', desc: 'Complete 3 walkways or living streets.', target: 3, metric: 'pedestrian', xp: 200 },
+  { id: 'walkways-10', title: 'Greenway Guide', desc: 'Complete 10 walkways or living streets.', target: 10, metric: 'pedestrian', xp: 500 },
 
-  // Distance Milestones
-  { id: 'dist-5', title: 'First 5 km', desc: 'Log 5 km on foot or by car.', target: 5, metric: 'distanceKm', xp: 120 },
-  { id: 'dist-25', title: '25 km Strider', desc: 'Log 25 km exploring local roads.', target: 25, metric: 'distanceKm', xp: 350 },
-  { id: 'dist-100', title: '100 km Explorer', desc: 'Log 100 km exploring.', target: 100, metric: 'distanceKm', xp: 800 },
-  { id: 'dist-250', title: '250 km Roadtrip', desc: 'Log 250 km across County Antrim!', target: 250, metric: 'distanceKm', xp: 1600 },
+  // Distance Milestones (12)
+  { id: 'dist-1', title: 'First Kilometre', desc: 'Walk 1 km exploring local streets.', target: 1, metric: 'distanceKm', xp: 75 },
+  { id: 'dist-2', title: 'Two km Cruise', desc: 'Log 2 km on foot.', target: 2, metric: 'distanceKm', xp: 95 },
+  { id: 'dist-5', title: 'First 5 km', desc: 'Log 5 km on foot.', target: 5, metric: 'distanceKm', xp: 150 },
+  { id: 'dist-10', title: '10 km Pacer', desc: 'Log 10 km exploring.', target: 10, metric: 'distanceKm', xp: 240 },
+  { id: 'dist-15', title: '15 km Rambler', desc: 'Log 15 km across local roads.', target: 15, metric: 'distanceKm', xp: 300 },
+  { id: 'dist-21', title: 'Half Marathon', desc: 'Log 21 km total — a half marathon!', target: 21, metric: 'distanceKm', xp: 450 },
+  { id: 'dist-25', title: '25 km Strider', desc: 'Log 25 km exploring local roads.', target: 25, metric: 'distanceKm', xp: 500 },
+  { id: 'dist-42', title: 'Full Marathon', desc: 'Log 42 km total — marathon legend!', target: 42, metric: 'distanceKm', xp: 750 },
+  { id: 'dist-65', title: 'To Giant’s Causeway', desc: 'Log 65 km — Ballymena to the Causeway!', target: 65, metric: 'distanceKm', xp: 950 },
+  { id: 'dist-100', title: '100 km Explorer', desc: 'Log 100 km exploring.', target: 100, metric: 'distanceKm', xp: 1200 },
+  { id: 'dist-250', title: '250 km Roadtrip', desc: 'Log 250 km across County Antrim!', target: 250, metric: 'distanceKm', xp: 2000 },
+  { id: 'dist-500', title: '500 km Odyssey', desc: 'Log 500 km exploring Northern Ireland!', target: 500, metric: 'distanceKm', xp: 4000 },
 
-  // Landmarks
+  // Landmarks (6)
+  { id: 'lm-1', title: 'First Discovery', desc: 'Reveal your first landmark through the fog.', target: 1, metric: 'landmarks', xp: 100 },
   { id: 'lm-3', title: 'Local Historian', desc: 'Reveal 3 landmarks through the fog.', target: 3, metric: 'landmarks', xp: 200 },
+  { id: 'lm-6', title: 'Story Seeker', desc: 'Reveal 6 landmarks.', target: 6, metric: 'landmarks', xp: 380 },
   { id: 'lm-10', title: 'Heritage Hunter', desc: 'Reveal 10 landmarks across Antrim.', target: 10, metric: 'landmarks', xp: 600 },
-  { id: 'lm-all', title: 'Every Landmark Found', desc: 'Discover all landmarks across Ballymena & Antrim.', target: 22, metric: 'landmarks', xp: 1500 },
+  { id: 'lm-15', title: 'Antrim Archivist', desc: 'Reveal 15 landmarks.', target: 15, metric: 'landmarks', xp: 950 },
+  { id: 'lm-all', title: 'Every Landmark Found', desc: 'Discover all 22 landmarks across Ballymena & Antrim.', target: 22, metric: 'landmarks', xp: 1500 },
 
-  // Fun Challenges, Weather, Time & Features
+  // Streaks, Daily Challenges, Wardrobe Gear, Weather & Features (11)
   { id: 'daily-1', title: 'Daily Challenger', desc: 'Complete a Daily Street Challenge.', target: 1, metric: 'dailyDone', xp: 200 },
+  { id: 'daily-5', title: 'Challenge Regular', desc: 'Complete 5 Daily Street Challenges.', target: 5, metric: 'dailyDone', xp: 600 },
+  { id: 'streak-2', title: 'Back-to-Back', desc: 'Walk roads on 2 consecutive days.', target: 2, metric: 'streak', xp: 160 },
   { id: 'streak-3', title: '3-Day Streak', desc: 'Complete roads on 3 consecutive days.', target: 3, metric: 'streak', xp: 300 },
-  { id: 'rain-walker', title: 'True Ulster Weather', desc: 'Complete a road while rain is falling on screen.', target: 1, metric: 'rainRoad', xp: 180 },
+  { id: 'streak-7', title: 'Week Warrior', desc: 'Complete roads on 7 consecutive days.', target: 7, metric: 'streak', xp: 650 },
+  { id: 'streak-14', title: 'Fortnight Fire', desc: 'Reach a 14-day walking streak!', target: 14, metric: 'streak', xp: 1300 },
+  { id: 'gear-5', title: 'Fresh Outfit', desc: 'Unlock 5 character wardrobe items.', target: 5, metric: 'gearUnlocked', xp: 180 },
+  { id: 'gear-12', title: 'Trail Fashionista', desc: 'Unlock 12 character wardrobe items.', target: 12, metric: 'gearUnlocked', xp: 500 },
+  { id: 'rain-walker', title: 'True Ulster Weather', desc: 'Complete a road while rain is falling.', target: 1, metric: 'rainRoad', xp: 180 },
   { id: 'storm-chaser', title: 'Storm Chaser', desc: 'Complete a road in heavy rain or thunderstorm weather.', target: 1, metric: 'stormRoad', xp: 280 },
-  { id: 'night-owl', title: 'Night Owl', desc: 'Complete a road after 8 PM or before 6 AM.', target: 1, metric: 'nightRoad', xp: 220 },
-  { id: 'early-bird', title: 'Early Bird', desc: 'Complete a road between 5 AM and 9 AM.', target: 1, metric: 'earlyRoad', xp: 220 },
-  { id: 'used-3d', title: '3D Navigator', desc: 'Zoom in to explore the streets in 3D view.', target: 1, metric: 'used3d', xp: 75 },
-  { id: 'saver-used', title: 'Pocket Explorer', desc: 'Use the upside-down OLED battery saver mode.', target: 1, metric: 'batterySaverUsed', xp: 50 }
+  { id: 'night-owl', title: 'Night Owl', desc: 'Complete a road after 8 PM or before 6 AM.', target: 1, metric: 'nightRoad', xp: 220 }
 ];
 
 export const DEMO_ROUTES = [
