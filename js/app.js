@@ -40,8 +40,8 @@ import {
 } from './overpass.js';
 import { soundEngine } from './audio.js';
 import { FogOfWar } from './fog.js';
-import { WeatherEngine, WEATHER_MODES } from './weather.js';
-import { SensorManager, SpeedSafetyMonitor, bearingBetween, distanceKm } from './sensors.js';
+import { WeatherEngine } from './weather.js';
+import { SensorManager, SpeedSafetyMonitor, bearingBetween, distanceKm, shortestAngleDelta } from './sensors.js';
 import {
   createDefaultState,
   loadState,
@@ -109,15 +109,6 @@ const MAP_THEMES = [
     subdomains: 'abc',
     attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &amp; <a href="https://opentopomap.org" target="_blank" rel="noopener noreferrer">OpenTopoMap</a>'
   }
-];
-
-// Optional local pace benchmark rivals so solo walkers always have fun targets
-const PACE_RIVALS = [
-  { id: 'rival-1', displayName: 'Braid Valley Walker', roadsCount: 42, distanceKm: 28.4, xp: 4850, streakDays: 9, character: { hat: 'fedora', shirt: 'slemish_pine', shoes: 'emerald_sprinters', skin: 'peach', hair: 'chestnut' }, isBot: true },
-  { id: 'rival-2', displayName: 'Slemish Strider', roadsCount: 28, distanceKm: 19.6, xp: 3120, streakDays: 6, character: { hat: 'bucket', shirt: 'gracehill_amber', shoes: 'trail_boots', skin: 'sand', hair: 'blonde' }, isBot: true },
-  { id: 'rival-3', displayName: 'Gracehill Stroller', roadsCount: 16, distanceKm: 11.2, xp: 1740, streakDays: 4, character: { hat: 'visor', shirt: 'braid_sky', shoes: 'turbo_coral', skin: 'honey', hair: 'obsidian' }, isBot: true },
-  { id: 'rival-4', displayName: 'Ahoghill Pace Setter', roadsCount: 8, distanceKm: 5.4, xp: 860, streakDays: 2, character: { hat: 'beanie', shirt: 'trail_red', shoes: 'white_kicks', skin: 'porcelain', hair: 'ginger' }, isBot: true },
-  { id: 'rival-5', displayName: 'Ballymena Starter', roadsCount: 3, distanceKm: 1.8, xp: 290, streakDays: 1, character: { hat: 'cap', shirt: 'braid_sky', shoes: 'everyday', skin: 'bronze', hair: 'obsidian' }, isBot: true }
 ];
 
 const DISTANCE_MILESTONES = [
@@ -198,11 +189,16 @@ let targetBeaconMarker = null;
 let playerMarker = null;
 let accuracyCircle = null;
 let currentHeading = 0;
+let displayHeadingDeg = 0;
+let lastCompassAnchor = null;
+let lastWeatherPos = null;
+let lastWeatherFetchMs = 0;
 let isPlayerMoving = false;
 let movingIdleTimer = null;
 let activeDrawerTab = 'stats';
 let activeStyleSlot = 'hat'; // 'hat' | 'shirt' | 'shoes' | 'look'
 let activeAwardsView = 'trophies'; // 'trophies' | 'sites'
+let awardsFilter = 'all'; // 'all' | 'unlocked' | 'todo'
 let boardSort = 'distance'; // 'distance' | 'roads' | 'xp'
 let roadsFilter = 'all';
 let roadsAreaFilter = 'all';
@@ -811,17 +807,30 @@ async function loadLocalRoadsNetwork(forceRefresh = false) {
     applyLoadedRoads(fetched, `OpenStreetMap (${fetched.length} roads)`, true);
   } else if (ROADS.length <= 40) {
     roadSourceLabel = `Starter pack (${ROADS.length} roads — offline)`;
-    $('active-road-name').textContent = 'Tap Start Walk to turn on GPS & lift the fog';
+    $('active-road-name').textContent = 'Ballymena & County Antrim';
   }
 }
 
-// ── Compass ──────────────────────────────────────────────────────────────────
-function updateCompass(headingDeg) {
-  currentHeading = ((headingDeg % 360) + 360) % 360;
+// ── Compass (Continuous shortest-arc smoothing — zero North wrap flick!) ─────
+function updateCompass(headingDeg, { smooth = false } = {}) {
+  if (typeof headingDeg !== 'number' || !Number.isFinite(headingDeg)) return;
+  const target = ((headingDeg % 360) + 360) % 360;
+  if (smooth) {
+    const d = shortestAngleDelta(currentHeading, target);
+    if (Math.abs(d) < 2) return;
+    currentHeading = ((currentHeading + d * 0.25) % 360 + 360) % 360;
+  } else {
+    currentHeading = target;
+  }
+
+  // Unwrap display angle so crossing 359° -> 1° rotates +2° instead of -358°!
+  const step = shortestAngleDelta(displayHeadingDeg, currentHeading);
+  displayHeadingDeg += step;
+
   const needle = $('compass-needle');
   const degEl = $('compass-deg');
-  if (needle) needle.style.transform = `rotate(${-currentHeading}deg)`;
-  if (degEl) degEl.textContent = `${String(Math.round(currentHeading)).padStart(3, '0')}°`;
+  if (needle) needle.style.transform = `rotate(${(-displayHeadingDeg).toFixed(1)}deg)`;
+  if (degEl) degEl.textContent = `${String(Math.round(currentHeading) % 360).padStart(3, '0')}°`;
 }
 
 // ── Celebration FX ───────────────────────────────────────────────────────────
@@ -1229,6 +1238,8 @@ function getAchievementProgress(ach) {
       return state.used3dMode ? 1 : 0;
     case 'batterySaverUsed':
       return state.batterySaverUsed ? 1 : 0;
+    case 'gearUnlocked':
+      return getUnlockedGearIds(buildUnlockContext(state, ROADS)).size;
     default:
       return 0;
   }
@@ -1677,13 +1688,8 @@ function renderBoardTab(body) {
       xp: Number(state.xp) || 0,
       streakDays: Number(state.streakDays) || 0,
       character: state.character,
-      isYou: true,
-      isBot: false
+      isYou: true
     });
-  }
-
-  if (state.settings.showPaceRivals !== false) {
-    entries.push(...PACE_RIVALS);
   }
 
   const metricKey = boardSort === 'roads' ? 'roadsCount' : boardSort === 'xp' ? 'xp' : 'distanceKm';
@@ -1722,18 +1728,29 @@ function renderBoardTab(body) {
         <div class="board-name-row">
           <span class="board-name">${escapeHtml(entry.displayName)}</span>
           ${entry.isYou ? '<span class="board-tag you">You</span>' : ''}
-          ${entry.isBot ? '<span class="board-tag rival">Pace Rival</span>' : ''}
         </div>
         <div class="board-sub">${entry.roadsCount} roads · ${escapeHtml(formatDist(entry.distanceKm))}${entry.streakDays ? ` · 🔥${entry.streakDays}d` : ''}</div>
       </div>
       <div class="board-score">${escapeHtml(formatMetric(entry))}</div>
     </div>`).join('');
 
-  const yourRank = entries.findIndex((e) => e.isYou) + 1;
+  const yourRank = Math.max(1, entries.findIndex((e) => e.isYou) + 1);
   const above = yourRank > 1 ? entries[yourRank - 2] : null;
-  const gapMsg = above
-    ? `Walk ${boardSort === 'roads' ? `${Math.max(1, above.roadsCount - entries[yourRank - 1].roadsCount)} more roads` : boardSort === 'xp' ? `${Math.max(1, above.xp - entries[yourRank - 1].xp).toLocaleString()} more XP` : formatDist(Math.max(0.05, above.distanceKm - entries[yourRank - 1].distanceKm))} to pass ${escapeHtml(above.displayName)}!`
-    : 'You are #1 on the leaderboard! Keep the crown!';
+  const isSolo = entries.length <= 1;
+  const gapMsg = isSolo
+    ? 'Real players only — you’re the first explorer here!'
+    : above
+      ? `Walk ${boardSort === 'roads' ? `${Math.max(1, above.roadsCount - entries[yourRank - 1].roadsCount)} more roads` : boardSort === 'xp' ? `${Math.max(1, above.xp - entries[yourRank - 1].xp).toLocaleString()} more XP` : formatDist(Math.max(0.05, above.distanceKm - entries[yourRank - 1].distanceKm))} to pass ${escapeHtml(above.displayName)}!`
+      : 'You are #1 on the leaderboard! Keep the crown!';
+
+  const emptyInviteHtml = isSolo
+    ? `
+      <div class="site-card" style="text-align:center;padding:16px 14px;">
+        <div style="font-size:24px;margin-bottom:6px;">👟</div>
+        <div class="award-title" style="justify-content:center;">No other players yet</div>
+        <div class="award-desc" style="margin-top:4px;">Sign up or create profiles on this device to compare real walks with friends and family.</div>
+      </div>`
+    : '';
 
   body.innerHTML = `
     <div class="challenge-card" style="background:rgba(245,158,11,0.09);border-color:rgba(245,158,11,0.35);">
@@ -1751,7 +1768,8 @@ function renderBoardTab(body) {
 
     ${top3.length >= 2 ? `<div class="podium-grid">${podiumHtml}</div>` : ''}
     <div class="board-list">${listHtml}</div>
-    <p class="board-note">Ranks accounts saved on this device${state.settings.showPaceRivals !== false ? ' plus optional Ballymena pace rivals (toggle in Settings).' : '.'} Global cross-device rankings require a cloud backend.</p>
+    ${emptyInviteHtml}
+    <p class="board-note">Shows real player accounts saved on this device only. Global cross-device rankings require a cloud backend.</p>
   `;
 
   body.querySelectorAll('[data-sort]').forEach((btn) => {
@@ -1869,11 +1887,34 @@ function renderAwardsTab(body) {
       };
     });
   } else {
-    body.innerHTML = toggleHtml + ACHIEVEMENTS.map((ach) => {
-      const unlocked = state.unlockedAchievements.includes(ach.id);
-      const prog = Math.min(ach.target, getAchievementProgress(ach));
-      const pct = Math.round((prog / ach.target) * 100);
-      return `
+    const unlockedCount = state.unlockedAchievements.length;
+    const todoCount = Math.max(0, ACHIEVEMENTS.length - unlockedCount);
+    const filterHtml = `
+      <div class="subtab-bar three" role="tablist" style="margin-top:-2px;">
+        <button class="subtab-btn ${awardsFilter === 'all' ? 'active' : ''}" data-awfilter="all" type="button">All (${ACHIEVEMENTS.length})</button>
+        <button class="subtab-btn ${awardsFilter === 'unlocked' ? 'active' : ''}" data-awfilter="unlocked" type="button">Unlocked (${unlockedCount})</button>
+        <button class="subtab-btn ${awardsFilter === 'todo' ? 'active' : ''}" data-awfilter="todo" type="button">Next Up (${todoCount})</button>
+      </div>`;
+
+    const list = ACHIEVEMENTS
+      .map((ach) => {
+        const unlocked = state.unlockedAchievements.includes(ach.id);
+        const prog = Math.min(ach.target, getAchievementProgress(ach));
+        const pct = Math.round((prog / ach.target) * 100);
+        return { ach, unlocked, prog, pct };
+      })
+      .filter((item) => {
+        if (awardsFilter === 'unlocked') return item.unlocked;
+        if (awardsFilter === 'todo') return !item.unlocked;
+        return true;
+      });
+
+    if (awardsFilter === 'todo') {
+      list.sort((a, b) => b.pct - a.pct);
+    }
+
+    const cardsHtml = list.length
+      ? list.map(({ ach, unlocked, prog, pct }) => `
         <div class="award-card ${unlocked ? 'unlocked' : ''}">
           <div class="award-top">
             <div class="award-title">${unlocked ? '✓ ' : ''}${escapeHtml(ach.title)}</div>
@@ -1884,8 +1925,17 @@ function renderAwardsTab(body) {
             <div class="county-bar-fill" style="width:${pct}%;background:${unlocked ? 'var(--accent-emerald)' : 'var(--road-red)'};"></div>
           </div>
           <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);margin-top:4px;">${prog} / ${ach.target}${ach.metric === 'pct' ? '%' : ''}</div>
-        </div>`;
-    }).join('');
+        </div>`).join('')
+      : `<div class="site-card" style="text-align:center;padding:18px 14px;"><div class="award-desc">${awardsFilter === 'unlocked' ? 'No trophies unlocked yet — step outside and discover your first road!' : 'Every single trophy unlocked! Legend!'}</div></div>`;
+
+    body.innerHTML = toggleHtml + filterHtml + cardsHtml;
+
+    body.querySelectorAll('[data-awfilter]').forEach((btn) => {
+      btn.onclick = () => {
+        awardsFilter = btn.dataset.awfilter;
+        renderAwardsTab(body);
+      };
+    });
   }
 
   body.querySelectorAll('[data-awview]').forEach((btn) => {
@@ -1899,7 +1949,6 @@ function renderAwardsTab(body) {
 function renderSettingsTab(body) {
   const s = state.settings;
   const swatches = ['#ef4444', '#f97316', '#f59e0b', '#10b981'];
-  const weatherOptions = WEATHER_MODES.map((m) => `<option value="${escapeHtml(m.id)}" ${s.weatherOverride === m.id ? 'selected' : ''}>${escapeHtml(m.label)}</option>`).join('');
   const themeCards = MAP_THEMES.map((t) => `
     <button class="theme-card ${s.mapTheme === t.id ? 'active' : ''}" data-map-theme="${escapeHtml(t.id)}" type="button">
       <strong>${escapeHtml(t.label)}</strong>
@@ -1970,14 +2019,6 @@ function renderSettingsTab(body) {
         <select id="opt-goal" class="setting-select">
           ${[5, 10, 20, 35, 50, 100].map((v) => `<option value="${v}" ${(s.weeklyGoalKm || 10) === v ? 'selected' : ''}>${v} km</option>`).join('')}
         </select>
-      </div>
-
-      <div class="setting-row">
-        <div>
-          <div class="setting-label">Show Local Pace Rivals</div>
-          <div class="setting-sub">Optional Ballymena walkers on Leaderboard</div>
-        </div>
-        <label class="toggle"><input type="checkbox" id="opt-rivals" ${s.showPaceRivals !== false ? 'checked' : ''}><span class="toggle-track"></span></label>
       </div>
     </div>
 
@@ -2054,17 +2095,9 @@ function renderSettingsTab(body) {
       <div class="setting-row">
         <div>
           <div class="setting-label">Weather Effects</div>
-          <div class="setting-sub">Show rain, snow &amp; mist over map</div>
+          <div class="setting-sub">Live local rain, snow &amp; mist over map</div>
         </div>
         <label class="toggle"><input type="checkbox" id="opt-weather" ${s.weatherEffects ? 'checked' : ''}><span class="toggle-track"></span></label>
-      </div>
-
-      <div class="setting-row">
-        <div>
-          <div class="setting-label">Weather Source</div>
-          <div class="setting-sub">Live GPS or preview any condition</div>
-        </div>
-        <select id="opt-weather-mode" class="setting-select">${weatherOptions}</select>
       </div>
 
       <div class="setting-row">
@@ -2125,12 +2158,6 @@ function renderSettingsTab(body) {
     markSettingsModified();
     saveState(state);
     renderSettingsTab(body);
-  };
-
-  body.querySelector('#opt-rivals').onchange = (e) => {
-    s.showPaceRivals = e.target.checked;
-    markSettingsModified();
-    saveState(state);
   };
 
   const logoutBtn = body.querySelector('#account-logout-btn');
@@ -2292,12 +2319,6 @@ function renderSettingsTab(body) {
     markSettingsModified();
     saveState(state);
   };
-  body.querySelector('#opt-weather-mode').onchange = (e) => {
-    s.weatherOverride = e.target.value;
-    weather.setOverride(s.weatherOverride);
-    markSettingsModified();
-    saveState(state);
-  };
   body.querySelector('#opt-fog').oninput = (e) => {
     s.fogOpacity = parseFloat(e.target.value);
     fog.setOpacity(s.fogOpacity);
@@ -2389,7 +2410,6 @@ function applyStateToUI() {
   soundEngine.setEnabled(s.soundEnabled);
   if (weather) {
     weather.setEnabled(s.weatherEffects);
-    weather.setOverride(s.weatherOverride);
   }
   if (sensors) {
     sensors.setBatterySaverAuto(s.batterySaverAuto);
@@ -2460,17 +2480,6 @@ function bindEvents() {
   // Random Unexplored Street Roulette FAB
   $('roulette-fab-btn').onclick = spinRoadRoulette;
 
-  // Weather pill cycles preview modes quickly
-  $('weather-pill').onclick = () => {
-    const idx = WEATHER_MODES.findIndex((m) => m.id === state.settings.weatherOverride);
-    const next = WEATHER_MODES[(idx + 1) % WEATHER_MODES.length];
-    state.settings.weatherOverride = next.id;
-    markSettingsModified();
-    weather.setOverride(next.id);
-    saveState(state);
-    showToast({ type: 'landmark', icon: '☁', kicker: 'Weather Mode', title: next.label });
-  };
-
   // Compass button requests orientation/compass sensor permission on iOS/Android
   $('compass-btn').onclick = async () => {
     soundEngine.unlock();
@@ -2481,31 +2490,6 @@ function bindEvents() {
       kicker: 'Compass & Tilt Sensors',
       title: ok ? 'Live compass & flip-saver enabled' : 'Compass uses GPS / movement heading'
     });
-  };
-
-  // Primary Start Walk / Stop Walk live GPS toggle
-  $('gps-btn').onclick = () => {
-    soundEngine.unlock();
-    sensors.enableOrientation();
-    const btnText = $('gps-btn-text');
-    if (sensors.watchId !== null) {
-      sensors.stopGps();
-      speedMonitor?.reset();
-      $('gps-btn').classList.remove('active');
-      if (btnText) btnText.textContent = 'Start Walk';
-      $('status-dot').className = 'status-dot idle';
-      $('status-label').textContent = 'Walk paused';
-      $('speed-chip').classList.add('hidden');
-      $('active-road-name').textContent = 'Tap Start Walk to resume lifting the fog';
-    } else {
-      followPlayer = true;
-      sessionRoadsCompleted = 0;
-      $('recenter-btn').classList.add('active');
-      sensors.startGps();
-      $('gps-btn').classList.add('active');
-      if (btnText) btnText.textContent = 'Stop Walk';
-      $('active-road-name').textContent = 'Finding your GPS signal…';
-    }
   };
 
   // Safety speed-warning "I'm a Passenger" dismissal
@@ -2525,6 +2509,11 @@ function bindEvents() {
 
   // Recenter & lock onto player character (auto-follow toggle)
   $('recenter-btn').onclick = () => {
+    soundEngine.unlock();
+    if (sensors && sensors.watchId === null) {
+      sensors.startGps();
+    }
+    sensors?.enableOrientation();
     followPlayer = true;
     state.settings.followPlayer = true;
     markSettingsModified();
@@ -2858,6 +2847,18 @@ function bindAuthEvents() {
   $('recovery-continue-btn').onclick = () => closeAuthGate();
 }
 
+// ── Live Local Weather around Player ─────────────────────────────────────────
+function maybeRefreshLiveWeather(lat, lng, force = false) {
+  if (!weather) return;
+  const now = Date.now();
+  const movedKm = lastWeatherPos ? distanceKm(lastWeatherPos, [lat, lng]) : Infinity;
+  const elapsedMs = now - lastWeatherFetchMs;
+  if (!force && lastWeatherPos && movedKm < 2 && elapsedMs < 10 * 60 * 1000) return;
+  lastWeatherPos = [lat, lng];
+  lastWeatherFetchMs = now;
+  weather.fetchLiveWeather(lat, lng);
+}
+
 // ── Bootstrap ────────────────────────────────────────────────────────────────
 function bootstrap() {
   soundEngine.setEnabled(state.settings.soundEnabled);
@@ -2866,12 +2867,14 @@ function bootstrap() {
   weather = new WeatherEngine($('weather-canvas'), (info) => {
     $('weather-icon').innerHTML = weatherIconSvg(info.condition);
     $('weather-temp').textContent = info.temp !== null ? `${info.temp}°` : '--°';
-    $('weather-label').textContent = info.isPreview ? `${info.label} (Preview)` : info.label;
+    $('weather-label').textContent = info.label;
   });
   weather.setEnabled(state.settings.weatherEffects);
-  weather.setOverride(state.settings.weatherOverride);
-  // Fetch live weather for Ballymena, Co. Antrim
-  weather.fetchLiveWeather(AREA_CENTER[0], AREA_CENTER[1]);
+  weather.setOverride('live');
+  const initialPos = Array.isArray(state.lastPosition) && state.lastPosition.length === 2
+    ? state.lastPosition
+    : AREA_CENTER;
+  maybeRefreshLiveWeather(initialPos[0], initialPos[1], true);
 
   speedMonitor = new SpeedSafetyMonitor({
     onChange: ({ visible, speedMs }) => setSpeedWarningModal(visible, speedMs)
@@ -2879,11 +2882,24 @@ function bootstrap() {
 
   sensors = new SensorManager({
     onPosition: (pos) => {
-      if (typeof pos.heading === 'number' && !Number.isNaN(pos.heading) && !sensors.hasDeviceHeading) {
-        updateCompass(pos.heading);
-      } else if (state.lastPosition && distanceKm(state.lastPosition, [pos.lat, pos.lng]) > 0.004) {
-        updateCompass(bearingBetween(state.lastPosition, [pos.lat, pos.lng]));
+      maybeRefreshLiveWeather(pos.lat, pos.lng, false);
+
+      // Steady GPS compass fallback only when device magnetometer isn't active
+      if (!sensors.hasDeviceHeading) {
+        const goodAcc = typeof pos.accuracy !== 'number' || pos.accuracy <= 25;
+        if (typeof pos.speedMs === 'number' && pos.speedMs >= 0.8 && typeof pos.heading === 'number' && Number.isFinite(pos.heading)) {
+          updateCompass(pos.heading, { smooth: true });
+          lastCompassAnchor = [pos.lat, pos.lng];
+        } else if (goodAcc) {
+          if (!lastCompassAnchor) {
+            lastCompassAnchor = [pos.lat, pos.lng];
+          } else if (distanceKm(lastCompassAnchor, [pos.lat, pos.lng]) >= 0.012) {
+            updateCompass(bearingBetween(lastCompassAnchor, [pos.lat, pos.lng]), { smooth: true });
+            lastCompassAnchor = [pos.lat, pos.lng];
+          }
+        }
       }
+
       // Feed raw speedMs into safety monitor (ignores null/invalid values gracefully)
       speedMonitor.update(pos.speedMs, pos.timestamp);
       if (speedMonitor.modalVisible && typeof pos.speedMs === 'number') {
@@ -2904,20 +2920,8 @@ function bootstrap() {
     onUpsideDownChange: (isDown) => {
       if (state.settings.batterySaverAuto) setBatterySaver(isDown, true);
     },
-    onGpsStatus: (status) => {
-      const btnText = $('gps-btn-text');
-      if (status === 'active') {
-        $('status-dot').className = 'status-dot live';
-        $('status-label').textContent = 'Live GPS';
-      } else if (status === 'searching') {
-        $('status-dot').className = 'status-dot live';
-        $('status-label').textContent = 'Finding GPS…';
-      } else if (status === 'denied') {
-        $('status-dot').className = 'status-dot idle';
-        $('status-label').textContent = 'GPS permission denied';
-        $('gps-btn').classList.remove('active');
-        if (btnText) btnText.textContent = 'Start Walk';
-      }
+    onGpsStatus: () => {
+      // Intentionally silent — no walk mode or GPS status indicator shown on screen
     }
   });
   sensors.setBatterySaverAuto(state.settings.batterySaverAuto);
@@ -2926,6 +2930,15 @@ function bootstrap() {
   bindAuthEvents();
   updateHudStats();
   loadLocalRoadsNetwork(false);
+
+  // Automatically start tracking on app launch without displaying walk-mode UI
+  sensors.startGps();
+  const activateSensorsSilently = () => {
+    soundEngine.unlock();
+    sensors.enableOrientation();
+  };
+  document.addEventListener('pointerdown', activateSensorsSilently, { once: true, passive: true });
+  document.addEventListener('touchstart', activateSensorsSilently, { once: true, passive: true });
 
   // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
   if (!currentSession && !isGuestDismissed()) {

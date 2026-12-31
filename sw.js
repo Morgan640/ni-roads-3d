@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v11';
+const CACHE_NAME = 'ni-roads-v12';
 const STATIC_ASSETS = [
   './',
   './index.html',

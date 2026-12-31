@@ -35,27 +35,6 @@ const WMO_LABELS = {
   99: { condition: 'thunder', label: 'Severe Storm', icon: 'storm' }
 };
 
-export const WEATHER_MODES = [
-  { id: 'live', label: 'Live (GPS)' },
-  { id: 'clear', label: 'Clear' },
-  { id: 'drizzle', label: 'Light Drizzle' },
-  { id: 'rain', label: 'Rain' },
-  { id: 'heavy_rain', label: 'Heavy Rain' },
-  { id: 'thunder', label: 'Thunderstorm' },
-  { id: 'snow', label: 'Snow' },
-  { id: 'fog', label: 'Mist / Fog' }
-];
-
-const OVERRIDE_META = {
-  clear: { condition: 'clear', label: 'Clear', temp: 14, wind: 11 },
-  drizzle: { condition: 'drizzle', label: 'Light Drizzle', temp: 11, wind: 16 },
-  rain: { condition: 'rain', label: 'Raining', temp: 9, wind: 22 },
-  heavy_rain: { condition: 'heavy_rain', label: 'Heavy Rain', temp: 8, wind: 34 },
-  thunder: { condition: 'thunder', label: 'Thunderstorm', temp: 10, wind: 42 },
-  snow: { condition: 'snow', label: 'Snowing', temp: 0, wind: 18 },
-  fog: { condition: 'fog', label: 'Misty Fog', temp: 7, wind: 6 }
-};
-
 export class WeatherEngine {
   constructor(canvas, onWeatherChange) {
     this.canvas = canvas;
@@ -63,8 +42,8 @@ export class WeatherEngine {
     this.onWeatherChange = onWeatherChange;
     this.enabled = true;
     this.override = 'live';
-    this.liveData = { condition: 'drizzle', label: 'Checking…', temp: null, wind: null, isLive: false };
-    this.activeCondition = 'drizzle';
+    this.liveData = { condition: 'cloudy', label: 'Local', temp: null, wind: null, isLive: false };
+    this.activeCondition = 'cloudy';
     this.particles = [];
     this.fogBands = [];
     this.rafId = null;
@@ -97,8 +76,8 @@ export class WeatherEngine {
     }
   }
 
-  setOverride(mode) {
-    this.override = mode || 'live';
+  setOverride() {
+    this.override = 'live';
     this._applyActiveWeather();
   }
 
@@ -107,12 +86,6 @@ export class WeatherEngine {
   }
 
   getDisplayInfo() {
-    if (this.override !== 'live' && OVERRIDE_META[this.override]) {
-      return {
-        ...OVERRIDE_META[this.override],
-        isPreview: true
-      };
-    }
     return {
       ...this.liveData,
       isPreview: false
@@ -130,7 +103,7 @@ export class WeatherEngine {
 
   async fetchLiveWeather(lat = 54.5973, lng = -5.9301) {
     try {
-      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,weather_code,wind_speed_10m&timezone=Europe%2FLondon`;
+      const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat.toFixed(4)}&longitude=${lng.toFixed(4)}&current=temperature_2m,weather_code,wind_speed_10m&timezone=auto`;
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
@@ -144,14 +117,16 @@ export class WeatherEngine {
         isLive: true
       };
     } catch (_) {
-      // Friendly NI fallback when offline
-      this.liveData = {
-        condition: 'drizzle',
-        label: 'NI Mist (Offline)',
-        temp: 9,
-        wind: 14,
-        isLive: false
-      };
+      // Keep last known live reading if temporarily offline
+      if (!this.liveData.isLive) {
+        this.liveData = {
+          condition: 'cloudy',
+          label: 'Offline',
+          temp: null,
+          wind: null,
+          isLive: false
+        };
+      }
     }
     this._applyActiveWeather();
   }

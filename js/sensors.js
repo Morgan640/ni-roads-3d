@@ -5,6 +5,11 @@
  * - Upside-down phone detection for automatic OLED Battery Saver mode
  */
 
+/** Shortest signed angular delta from `fromDeg` to `toDeg` in [-180, 180) */
+export function shortestAngleDelta(fromDeg, toDeg) {
+  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+}
+
 export class SensorManager {
   constructor({ onPosition, onHeading, onUpsideDownChange, onGpsStatus }) {
     this.onPosition = onPosition;
@@ -18,10 +23,36 @@ export class SensorManager {
     this.isCurrentlyUpsideDown = false;
     this.upsideDownTimer = null;
     this.hasDeviceHeading = false;
+    this.hasAbsoluteOrientation = false;
+    this.smoothedHeading = null;
+    this.lastHeadingEmitMs = 0;
   }
 
   setBatterySaverAuto(enabled) {
     this.upsideDownAutoEnabled = Boolean(enabled);
+  }
+
+  _emitSmoothedHeading(rawDeg) {
+    const normalized = ((rawDeg % 360) + 360) % 360;
+    const now = performance.now ? performance.now() : Date.now();
+    if (this.smoothedHeading === null) {
+      this.smoothedHeading = normalized;
+      this.lastHeadingEmitMs = now;
+      this.hasDeviceHeading = true;
+      this.onHeading?.(normalized);
+      return;
+    }
+
+    const delta = shortestAngleDelta(this.smoothedHeading, normalized);
+    // Ignore tiny magnetic micro-jitter under 1.5 degrees
+    if (Math.abs(delta) < 1.5) return;
+
+    // Gentle low-pass circular filter (0.14) eliminates compass flicking
+    this.smoothedHeading = ((this.smoothedHeading + delta * 0.14) % 360 + 360) % 360;
+    if (now - this.lastHeadingEmitMs < 60) return; // ~16 Hz smooth glide
+    this.lastHeadingEmitMs = now;
+    this.hasDeviceHeading = true;
+    this.onHeading?.(this.smoothedHeading);
   }
 
   startGps() {
@@ -91,42 +122,53 @@ export class SensorManager {
     }
 
     const handleOrientation = (ev) => {
+      // Prevent Android dual-event conflict (absolute vs relative flipping the needle!)
+      if (ev.type === 'deviceorientationabsolute' && ev.absolute === true) {
+        this.hasAbsoluteOrientation = true;
+      } else if (ev.type === 'deviceorientation' && this.hasAbsoluteOrientation) {
+        // Still allow upside-down beta check below, just don't overwrite compass heading
+        this._checkUpsideDown(ev);
+        return;
+      }
+
       // 1. Compass heading (0 = North, 90 = East, 180 = South, 270 = West)
       let heading = null;
       if (typeof ev.webkitCompassHeading === 'number' && !Number.isNaN(ev.webkitCompassHeading)) {
-        heading = ev.webkitCompassHeading;
-      } else if (typeof ev.alpha === 'number' && !Number.isNaN(ev.alpha)) {
+        // Ignore uncalibrated negative accuracy readings on iOS
+        if (typeof ev.webkitCompassAccuracy !== 'number' || ev.webkitCompassAccuracy >= 0) {
+          heading = ev.webkitCompassHeading;
+        }
+      } else if (ev.absolute === true && typeof ev.alpha === 'number' && !Number.isNaN(ev.alpha)) {
         heading = (360 - ev.alpha) % 360;
       }
       if (heading !== null) {
-        this.hasDeviceHeading = true;
-        this.onHeading?.(heading);
+        this._emitSmoothedHeading(heading);
       }
 
-      // 2. Upside-down phone detection for OLED Battery Saver mode
-      if (!this.upsideDownAutoEnabled) return;
-      const beta = typeof ev.beta === 'number' ? ev.beta : null;
-      if (beta === null) return;
-
-      // When held normally upright portrait: beta is ~ +45 to +90.
-      // When flipped upside down (portrait inverted) or face down on seat: beta <= -45 or |beta| >= 135
-      const looksUpsideDown = beta <= -115 || beta >= 145;
-
-      if (looksUpsideDown !== this.isCurrentlyUpsideDown) {
-        clearTimeout(this.upsideDownTimer);
-        this.upsideDownTimer = setTimeout(() => {
-          this.isCurrentlyUpsideDown = looksUpsideDown;
-          this.onUpsideDownChange?.(looksUpsideDown);
-        }, 650); // debounce to ignore brief bumps while driving
-      } else {
-        clearTimeout(this.upsideDownTimer);
-      }
+      this._checkUpsideDown(ev);
     };
 
     window.addEventListener('deviceorientationabsolute', handleOrientation, true);
     window.addEventListener('deviceorientation', handleOrientation, true);
     this.orientationBound = true;
     return true;
+  }
+
+  _checkUpsideDown(ev) {
+    if (!this.upsideDownAutoEnabled) return;
+    const beta = typeof ev.beta === 'number' ? ev.beta : null;
+    if (beta === null) return;
+
+    const looksUpsideDown = beta <= -115 || beta >= 145;
+    if (looksUpsideDown !== this.isCurrentlyUpsideDown) {
+      clearTimeout(this.upsideDownTimer);
+      this.upsideDownTimer = setTimeout(() => {
+        this.isCurrentlyUpsideDown = looksUpsideDown;
+        this.onUpsideDownChange?.(looksUpsideDown);
+      }, 650);
+    } else {
+      clearTimeout(this.upsideDownTimer);
+    }
   }
 }
 
