@@ -41,6 +41,7 @@ import {
   buildUnlockContext,
   getUnlockedGearIds,
   sanitizeCharacter,
+  findGearItem,
   renderExplorerSvg
 } from './data/wardrobe.js';
 import {
@@ -225,6 +226,7 @@ let lastWeatherFetchMs = 0;
 let isPlayerMoving = false;
 let movingIdleTimer = null;
 let activeDrawerTab = 'stats';
+let activeShopSection = 'consumables'; // 'consumables' | 'clothing'
 let activeStyleSlot = 'hat'; // 'hat' | 'shirt' | 'shoes' | 'look'
 let activeAwardsView = 'trophies'; // 'trophies' | 'sites'
 let awardsFilter = 'all'; // 'all' | 'unlocked' | 'todo'
@@ -276,7 +278,7 @@ function getRank(xp) {
 }
 
 function getEffectiveRevealRadius() {
-  const base = Number(state?.settings?.revealRadiusMeters) || 68;
+  const base = Number(state?.settings?.revealRadiusMeters) || 15;
   return Math.round(base * getRadarMultiplier(state));
 }
 
@@ -1431,15 +1433,20 @@ function renderLandmarks() {
 }
 
 function syncFogData() {
-  const completedSegments = [];
+  const doneSet = new Set(state.completedRoads);
+  const completedGroups = [];
+  const uncompletedGroups = [];
   for (const road of ROADS) {
-    if (state.completedRoads.includes(road.id)) {
-      for (const seg of getRoadSegments(road)) {
-        completedSegments.push(seg);
-      }
+    const segments = getRoadSegments(road);
+    if (!segments.length) continue;
+    const group = { bbox: road.bbox || null, segments };
+    if (doneSet.has(road.id)) {
+      completedGroups.push(group);
+    } else {
+      uncompletedGroups.push(group);
     }
   }
-  fog.setData(state.revealedPoints, completedSegments);
+  fog.setData(state.revealedPoints, completedGroups, uncompletedGroups);
   syncFogBeacons();
 }
 
@@ -1925,9 +1932,10 @@ function completeRoad(road, celebrationCoords = null) {
   if (hour >= 20 || hour < 6) state.nightRoadCompleted = true;
   if (hour >= 5 && hour < 9) state.earlyBirdRoadCompleted = true;
 
-  // Reveal all points along the completed road (+ generous surrounding band in FogOfWar!)
+  // Keep revealed breadcrumb points road-width (16m); FogOfWar lifts the completed road in full colour,
+  // lifts surrounding open fields by 50% (+50% from the next road), and shields nearby unexplored roads!
   const samples = roadSamples.get(road.id) || road.coords;
-  const roadRevealRad = Math.max(92, getEffectiveRevealRadius());
+  const roadRevealRad = Math.min(18, Math.max(14, getEffectiveRevealRadius()));
   for (let i = 0; i < samples.length; i += 2) {
     state.revealedPoints.push([samples[i][0], samples[i][1], roadRevealRad]);
   }
@@ -2265,6 +2273,7 @@ function refreshDrawerIfOpen() {
 function renderDrawerContent() {
   const body = $('drawer-body');
   if (activeDrawerTab === 'stats') renderStatsTab(body);
+  else if (activeDrawerTab === 'shop') renderShopTab(body);
   else if (activeDrawerTab === 'style') renderStyleTab(body);
   else if (activeDrawerTab === 'board') renderBoardTab(body);
   else if (activeDrawerTab === 'roads') renderRoadsTab(body);
@@ -2461,6 +2470,183 @@ function renderStatsTab(body) {
         closeDrawer();
         guideToRoad(road, true);
       }
+    };
+  });
+}
+
+function buyShopItem(itemId, qty) {
+  const item = findItem(itemId);
+  const amount = Math.max(1, Math.min(99, parseInt(qty, 10) || 1));
+  if (!item) return;
+  if (!state.items) state.items = {};
+  const cur = Number(state.items[item.id]) || 0;
+  state.items[item.id] = Math.min(999, cur + amount);
+  saveState(state);
+  updateHudBuffs();
+  soundEngine.playLandmarkDiscovered();
+  vibrate(30);
+  showToast({
+    type: 'landmark',
+    icon: item.icon,
+    title: `Added ${amount}× ${item.name}`,
+    meta: `Now ${state.items[item.id]} in your Explorer Bag`
+  });
+}
+
+function buyShopClothing(slot, gearId) {
+  const item = findGearItem(slot, gearId);
+  if (!item) return;
+  const key = `${slot}:${item.id}`;
+  if (!Array.isArray(state.unlockedGear)) {
+    state.unlockedGear = ['hat:cap', 'shirt:trail_red', 'shoes:everyday'];
+  }
+  if (!state.unlockedGear.includes(key)) {
+    state.unlockedGear.push(key);
+  }
+  state.character = sanitizeCharacter({ ...state.character, [slot]: item.id });
+  saveState(state);
+  refreshPlayerCharacterVisuals();
+  soundEngine.playLandmarkDiscovered();
+  vibrate(30);
+  showToast({
+    type: 'landmark',
+    icon: '👕',
+    title: `Unlocked & Equipped ${item.name}`,
+    meta: 'Added to your Wardrobe'
+  });
+}
+
+function renderShopTab(body) {
+  state.character = sanitizeCharacter(state.character);
+  const ctx = buildUnlockContext(state, ROADS);
+  const unlockedSet = getUnlockedGearIds(ctx);
+  const totalBag = getTotalBagCount();
+
+  const consumablesHtml = `
+    <div class="shop-list">
+      ${ITEM_CATALOG.map((item) => {
+        const owned = Number(state.items?.[item.id]) || 0;
+        return `
+          <div class="shop-item-card">
+            <div class="shop-item-top">
+              <div class="shop-item-icon">${item.icon}</div>
+              <div class="shop-item-info">
+                <div class="shop-item-header">
+                  <span class="shop-item-name">${escapeHtml(item.name)}</span>
+                  <span class="shop-owned-pill">In Bag: ${owned}</span>
+                </div>
+                <p class="shop-item-desc">${escapeHtml(item.shortDesc)}</p>
+              </div>
+            </div>
+            <div class="shop-pack-row">
+              <button class="shop-buy-btn" type="button" data-buy-item="${escapeHtml(item.id)}" data-buy-qty="1">
+                <span class="shop-buy-qty">×1</span>
+                <span class="shop-buy-cta">Buy</span>
+              </button>
+              <button class="shop-buy-btn" type="button" data-buy-item="${escapeHtml(item.id)}" data-buy-qty="5">
+                <span class="shop-buy-qty">×5</span>
+                <span class="shop-buy-cta">Buy</span>
+              </button>
+              <button class="shop-buy-btn" type="button" data-buy-item="${escapeHtml(item.id)}" data-buy-qty="10">
+                <span class="shop-buy-qty">×10</span>
+                <span class="shop-buy-cta">Buy</span>
+              </button>
+            </div>
+          </div>`;
+      }).join('')}
+    </div>`;
+
+  const renderClothingSection = (title, slot, catalog) => {
+    // Show shop exclusives first, then other unlockable items (skip free starter gear)
+    const items = catalog
+      .filter((x) => x.unlockText !== 'Starter gear')
+      .sort((a, b) => (b.shopOnly ? 1 : 0) - (a.shopOnly ? 1 : 0));
+    return `
+      <div class="section-heading">${escapeHtml(title)}</div>
+      <div class="shop-clothing-grid">
+        ${items.map((item) => {
+          const key = `${slot}:${item.id}`;
+          const isOwned = unlockedSet.has(key);
+          const isEquipped = state.character[slot] === item.id;
+          const swatchBg = slot === 'shoes'
+            ? `linear-gradient(180deg, ${item.color} 68%, ${item.sole} 68%)`
+            : `linear-gradient(135deg, ${item.color} 62%, ${item.accent} 62%)`;
+          return `
+            <div class="shop-gear-card ${isOwned ? 'owned' : ''}">
+              <div class="shop-gear-top">
+                <span class="gear-swatch" style="background:${escapeHtml(swatchBg)}"></span>
+                <span class="shop-gear-badge ${isOwned ? 'is-owned' : ''}">${isOwned ? 'Owned' : item.shopOnly ? 'Shop' : 'Unlock'}</span>
+              </div>
+              <div class="shop-gear-name">${escapeHtml(item.name)}</div>
+              <div class="shop-gear-sub">${escapeHtml(item.shopOnly ? 'Shop Exclusive' : item.unlockText)}</div>
+              ${isEquipped
+                ? `<button class="shop-gear-action is-equipped" type="button" disabled>Equipped ✓</button>`
+                : isOwned
+                  ? `<button class="shop-gear-action is-equip" type="button" data-shop-equip="${escapeHtml(key)}">Equip</button>`
+                  : `<button class="shop-gear-action" type="button" data-buy-gear="${escapeHtml(key)}">Buy</button>`}
+            </div>`;
+        }).join('')}
+      </div>`;
+  };
+
+  const clothingHtml = `
+    ${renderClothingSection('Hats & Caps', 'hat', HATS)}
+    ${renderClothingSection('Jackets & Hoodies', 'shirt', SHIRTS)}
+    ${renderClothingSection('Trainers & Boots', 'shoes', SHOES)}
+  `;
+
+  body.innerHTML = `
+    <div class="shop-hero">
+      <div>
+        <h3>Explorer Shop</h3>
+        <p>Stock up on power-ups &amp; fresh outfits — tapping Buy adds straight to your items.</p>
+      </div>
+      <button class="shop-bag-pill" id="shop-open-bag-btn" type="button">🎒 Bag (${totalBag})</button>
+    </div>
+
+    <div class="subtab-bar" role="tablist">
+      <button class="subtab-btn ${activeShopSection === 'consumables' ? 'active' : ''}" data-shop-sec="consumables" type="button">Consumables</button>
+      <button class="subtab-btn ${activeShopSection === 'clothing' ? 'active' : ''}" data-shop-sec="clothing" type="button">Clothing</button>
+    </div>
+
+    ${activeShopSection === 'consumables' ? consumablesHtml : clothingHtml}
+  `;
+
+  body.querySelector('#shop-open-bag-btn')?.addEventListener('click', () => {
+    closeDrawer();
+    openItemsModal();
+  });
+
+  body.querySelectorAll('[data-shop-sec]').forEach((btn) => {
+    btn.onclick = () => {
+      activeShopSection = btn.dataset.shopSec;
+      renderShopTab(body);
+    };
+  });
+
+  body.querySelectorAll('[data-buy-item]').forEach((btn) => {
+    btn.onclick = () => {
+      buyShopItem(btn.dataset.buyItem, btn.dataset.buyQty);
+      renderShopTab(body);
+    };
+  });
+
+  body.querySelectorAll('[data-buy-gear]').forEach((btn) => {
+    btn.onclick = () => {
+      const [slot, gearId] = btn.dataset.buyGear.split(':');
+      buyShopClothing(slot, gearId);
+      renderShopTab(body);
+    };
+  });
+
+  body.querySelectorAll('[data-shop-equip]').forEach((btn) => {
+    btn.onclick = () => {
+      const [slot, gearId] = btn.dataset.shopEquip.split(':');
+      state.character = sanitizeCharacter({ ...state.character, [slot]: gearId });
+      saveState(state);
+      refreshPlayerCharacterVisuals();
+      soundEngine.playTick();
+      renderShopTab(body);
     };
   });
 }
@@ -3069,7 +3255,7 @@ function renderSettingsTab(body) {
           <div class="setting-label">Reveal Radius</div>
           <div class="setting-sub">${s.revealRadiusMeters} m clear halo</div>
         </div>
-        <input type="range" id="opt-radius" min="40" max="250" step="10" value="${s.revealRadiusMeters}" />
+        <input type="range" id="opt-radius" min="8" max="60" step="2" value="${s.revealRadiusMeters}" />
       </div>
 
       <div class="setting-row">
