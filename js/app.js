@@ -17,8 +17,20 @@ import {
   LOCAL_LANDMARKS,
   ACHIEVEMENTS,
   ROAD_CATEGORIES,
-  RANKS
+  RANKS,
+  MAX_LEVEL,
+  getLevelInfo
 } from './data/ni-roads.js';
+import {
+  ITEM_CATALOG,
+  LANDMARK_INTERACT_RADIUS_KM,
+  findItem,
+  getRadarMultiplier,
+  getXpMultiplier,
+  formatRemainingMs,
+  getLandmarkCooldownRemaining,
+  rollLandmarkItemDrop
+} from './items.js';
 import {
   HATS,
   SHIRTS,
@@ -221,6 +233,7 @@ let roadsSearch = '';
 let hasNewBadge = false;
 let batterySaverActive = false;
 let saverClockInterval = null;
+let buffTimerInterval = null;
 let followPlayer = state.settings.followPlayer !== false;
 let sessionRoadsCompleted = 0;
 
@@ -258,6 +271,432 @@ function getRank(xp) {
     }
   }
   return { current, next };
+}
+
+function getEffectiveRevealRadius() {
+  const base = Number(state?.settings?.revealRadiusMeters) || 68;
+  return Math.round(base * getRadarMultiplier(state));
+}
+
+function getRoadRatio(road) {
+  if (!road) return 0;
+  if (state.completedRoads.includes(road.id)) return 1;
+  const samples = roadSamples.get(road.id) || road.coords || [];
+  const visited = state.roadProgress[road.id] || [];
+  if (!samples.length) return 0;
+  return Math.min(0.99, visited.length / samples.length);
+}
+
+function awardXp(baseXp, sourceLabel = '') {
+  const safeBase = Math.max(0, Math.round(Number(baseXp) || 0));
+  if (safeBase <= 0) return 0;
+  const mult = getXpMultiplier(state);
+  const gained = safeBase * mult;
+  const prevLevel = getLevelInfo(state.xp).level;
+  state.xp = (Number(state.xp) || 0) + gained;
+  const nextInfo = getLevelInfo(state.xp);
+  if (nextInfo.level > prevLevel) {
+    setTimeout(() => {
+      soundEngine.playAchievement();
+      vibrate([45, 35, 80]);
+      showToast({
+        type: 'achievement',
+        icon: '⭐',
+        kicker: `Level Up! · ${nextInfo.level} / ${MAX_LEVEL}`,
+        title: nextInfo.isMax ? 'Max Level Reached!' : `Now Level ${nextInfo.level}!`,
+        meta: nextInfo.isMax
+          ? nextInfo.rank.name
+          : `${nextInfo.xpNeededForNext.toLocaleString()} XP to Level ${nextInfo.level + 1}${sourceLabel ? ` · ${sourceLabel}` : ''}`
+      });
+    }, 520);
+  }
+  return gained;
+}
+
+function getTotalBagCount() {
+  const items = state.items || {};
+  return ITEM_CATALOG.reduce((sum, it) => sum + (Number(items[it.id]) || 0), 0);
+}
+
+function updateHudBuffs() {
+  const wrap = $('hud-buffs');
+  const now = Date.now();
+  const radarLeft = Math.max(0, (Number(state.activeBuffs?.radarPulseUntil) || 0) - now);
+  const xpLeft = Math.max(0, (Number(state.activeBuffs?.xpFlaskUntil) || 0) - now);
+
+  if (wrap) {
+    const chips = [];
+    if (radarLeft > 0) {
+      chips.push(`<span class="buff-chip">📡 2.5× · ${formatRemainingMs(radarLeft)}</span>`);
+    }
+    if (xpLeft > 0) {
+      chips.push(`<span class="buff-chip xp">🧪 2× XP · ${formatRemainingMs(xpLeft)}</span>`);
+    }
+    wrap.innerHTML = chips.join('');
+  }
+
+  const rig = $('player-screen-rig');
+  if (rig) {
+    const mult = radarLeft > 0 ? 2.5 : 1;
+    rig.style.setProperty('--radar-mult', String(mult));
+    rig.classList.toggle('radar-boosted', radarLeft > 0);
+  }
+  if (fog) {
+    fog.setDefaultRadius(getEffectiveRevealRadius());
+  }
+
+  const badge = $('items-fab-badge');
+  if (badge) {
+    const count = getTotalBagCount();
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count <= 0);
+  }
+
+  // Stop the 1-second timer immediately once no buffs remain (zero idle battery drain)
+  if (radarLeft <= 0 && xpLeft <= 0 && buffTimerInterval) {
+    clearInterval(buffTimerInterval);
+    buffTimerInterval = null;
+    if (fog) fog.setDefaultRadius(state.settings.revealRadiusMeters);
+    syncFogData();
+    syncScreenPlayerRig();
+  }
+}
+
+function startBuffTimerIfNeeded() {
+  const now = Date.now();
+  const hasActive =
+    (Number(state.activeBuffs?.radarPulseUntil) || 0) > now ||
+    (Number(state.activeBuffs?.xpFlaskUntil) || 0) > now;
+  updateHudBuffs();
+  if (hasActive && !buffTimerInterval) {
+    buffTimerInterval = setInterval(() => {
+      updateHudBuffs();
+      const modal = $('items-modal');
+      if (modal && !modal.classList.contains('hidden')) {
+        renderItemsModal();
+      }
+    }, 1000);
+  }
+}
+
+function syncFogBeacons() {
+  if (!fog) return;
+  const me = getPlayerPos();
+  const now = Date.now();
+  const list = LOCAL_LANDMARKS.map((lm) => {
+    const discovered = state.discoveredLandmarks.includes(lm.id);
+    const cd = getLandmarkCooldownRemaining(state, lm.id, now);
+    const dist = distanceKm(me, [lm.lat, lm.lng]);
+    return {
+      lat: lm.lat,
+      lng: lm.lng,
+      discovered,
+      kind: lm.kind || 'landmark',
+      ready: cd === 0 && dist <= LANDMARK_INTERACT_RADIUS_KM
+    };
+  });
+  fog.setBeacons(list);
+}
+
+function claimLandmarkDrop(lm) {
+  const me = getPlayerPos();
+  const distKm = distanceKm(me, [lm.lat, lm.lng]);
+  if (distKm > LANDMARK_INTERACT_RADIUS_KM) {
+    showToast({
+      type: 'landmark',
+      icon: '📍',
+      kicker: 'Too Far Away',
+      title: `Walk within ${Math.round(LANDMARK_INTERACT_RADIUS_KM * 1000)} m`,
+      meta: `${formatDist(distKm)} away from ${lm.name}`
+    });
+    return;
+  }
+  const cd = getLandmarkCooldownRemaining(state, lm.id);
+  if (cd > 0) {
+    showToast({
+      type: 'landmark',
+      icon: '⏳',
+      kicker: 'Supply Drop Recharging',
+      title: lm.name,
+      meta: `Available again in ${Math.ceil(cd / 3600000)}h`
+    });
+    return;
+  }
+
+  const firstDiscovery = !state.discoveredLandmarks.includes(lm.id);
+  if (firstDiscovery) {
+    state.discoveredLandmarks.push(lm.id);
+  }
+  if (!state.landmarkClaims) state.landmarkClaims = {};
+  state.landmarkClaims[lm.id] = Date.now();
+
+  const xpGained = awardXp(firstDiscovery ? lm.xp : 25, lm.name);
+  const droppedId = rollLandmarkItemDrop({ firstDiscovery });
+  if (droppedId) {
+    if (!state.items) state.items = {};
+    state.items[droppedId] = Math.min(999, (Number(state.items[droppedId]) || 0) + 1);
+  }
+  const droppedMeta = droppedId ? findItem(droppedId) : null;
+
+  soundEngine.playLandmarkDiscovered();
+  vibrate([35, 35, 50]);
+  hasNewBadge = true;
+  if (droppedMeta) {
+    showToast({
+      type: 'achievement',
+      icon: droppedMeta.icon,
+      kicker: `Supply Drop · +${xpGained} XP`,
+      title: `+1 ${droppedMeta.name}!`,
+      meta: `${lm.name} · Come back in 24h`
+    });
+  } else {
+    showToast({
+      type: 'landmark',
+      icon: lm.kind === 'shop' ? '🛍' : '★',
+      kicker: `${firstDiscovery ? 'Discovered!' : 'Visited'} · +${xpGained} XP`,
+      title: lm.name,
+      meta: 'No item drop this spin — try another shop or beacon!'
+    });
+  }
+
+  addRevealPoint(lm.lat, lm.lng, Math.max(getEffectiveRevealRadius(), 85));
+  renderLandmarks();
+  syncFogBeacons();
+  checkAchievements();
+  checkGearUnlocks();
+  updateHudStats();
+  saveState(state);
+}
+
+function useRoadStampOnRoad(road) {
+  if (!road || state.completedRoads.includes(road.id)) return false;
+  const stamps = Number(state.items?.road_stamp) || 0;
+  if (stamps <= 0) {
+    showToast({ type: 'landmark', icon: '💮', kicker: 'No Road Stamps', title: 'Visit local shops & landmarks', meta: 'Drops sparingly from Supply Drops' });
+    return false;
+  }
+  const ratio = getRoadRatio(road);
+  if (ratio < 0.75) {
+    showToast({
+      type: 'landmark',
+      icon: '💮',
+      kicker: 'Need 75% Walked',
+      title: `${road.name} is at ${Math.round(ratio * 100)}%`,
+      meta: 'Walk a little more to unlock Gap Closer'
+    });
+    return false;
+  }
+  state.items.road_stamp = Math.max(0, stamps - 1);
+  completeRoad(road, road.coords[road.coords.length - 1]);
+  saveState(state);
+  updateHudStats();
+  renderItemsModal();
+  return true;
+}
+
+function rerollDailyChallengeCloser() {
+  const tokens = Number(state.items?.compass_token) || 0;
+  if (tokens <= 0) {
+    showToast({ type: 'landmark', icon: '🧭', kicker: 'Need Compass Token', title: 'No Compass Tokens left', meta: 'Collect sparingly from local shop beacons' });
+    return;
+  }
+  const me = getPlayerPos();
+  const candidates = ROADS
+    .filter((r) => !state.completedRoads.includes(r.id) && r.id !== state.dailyChallengeRoadId)
+    .map((r) => {
+      const mid = r.coords[Math.floor(r.coords.length / 2)] || r.coords[0];
+      return { road: r, d: distanceKm(me, mid) };
+    })
+    .sort((a, b) => a.d - b.d)
+    .slice(0, 6);
+  if (!candidates.length) {
+    showToast({ type: 'landmark', icon: '🧭', kicker: 'All Clear', title: 'No other unexplored roads left!' });
+    return;
+  }
+  const pick = candidates[Math.floor(Math.random() * candidates.length)].road;
+  state.items.compass_token = Math.max(0, tokens - 1);
+  state.dailyChallengeRoadId = pick.id;
+  state.dailyChallengeDone = false;
+  saveState(state);
+  updateHudStats();
+  refreshDrawerIfOpen();
+  showToast({
+    type: 'achievement',
+    icon: '🧭',
+    kicker: 'Challenge Rerolled!',
+    title: pick.name,
+    meta: `${pick.area} · +100 Bonus XP waiting`
+  });
+}
+
+function spinRouletteWithCompass() {
+  const tokens = Number(state.items?.compass_token) || 0;
+  if (tokens <= 0) {
+    showToast({ type: 'landmark', icon: '🧭', kicker: 'Need Compass Token', title: 'No Compass Tokens left' });
+    return;
+  }
+  const doneSet = new Set(state.completedRoads);
+  const pool = ROADS.filter((r) => !doneSet.has(r.id));
+  if (!pool.length) return;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  state.items.compass_token = Math.max(0, tokens - 1);
+  state.rouletteBonusRoadId = pick.id;
+  saveState(state);
+  updateHudStats();
+  closeItemsModal();
+  closeDrawer();
+  guideToRoad(pick, true);
+  showToast({
+    type: 'achievement',
+    icon: '🧭',
+    kicker: 'Bonus Roulette Spin! (+50% XP)',
+    title: pick.name,
+    meta: `${pick.area} · Complete for bonus XP!`
+  });
+}
+
+function activateConsumable(itemId) {
+  const count = Number(state.items?.[itemId]) || 0;
+  if (count <= 0) return;
+  if (!state.activeBuffs) state.activeBuffs = { radarPulseUntil: 0, xpFlaskUntil: 0 };
+  const now = Date.now();
+
+  if (itemId === 'radar_pulse') {
+    const meta = findItem('radar_pulse');
+    const baseUntil = Math.max(now, Number(state.activeBuffs.radarPulseUntil) || 0);
+    state.activeBuffs.radarPulseUntil = baseUntil + meta.durationMs;
+    state.items.radar_pulse = Math.max(0, count - 1);
+    const me = getPlayerPos();
+    addRevealPoint(me[0], me[1], getEffectiveRevealRadius());
+    startBuffTimerIfNeeded();
+    soundEngine.playAchievement();
+    vibrate([30, 30, 40]);
+    showToast({
+      type: 'achievement',
+      icon: '📡',
+      kicker: 'Radar Pulse Active · 20m',
+      title: '2.5× White Ring Expanded!',
+      meta: 'Great for cul-de-sacs & side alleys'
+    });
+  } else if (itemId === 'xp_flask') {
+    const meta = findItem('xp_flask');
+    const baseUntil = Math.max(now, Number(state.activeBuffs.xpFlaskUntil) || 0);
+    state.activeBuffs.xpFlaskUntil = baseUntil + meta.durationMs;
+    state.items.xp_flask = Math.max(0, count - 1);
+    startBuffTimerIfNeeded();
+    soundEngine.playAchievement();
+    vibrate([30, 40, 60]);
+    showToast({
+      type: 'achievement',
+      icon: '🧪',
+      kicker: '2× XP Flask Active · 30m',
+      title: 'Double XP Enabled!',
+      meta: 'Applies to roads, milestones & trophies'
+    });
+  } else if (itemId === 'compass_token') {
+    spinRouletteWithCompass();
+    return;
+  } else {
+    return;
+  }
+  saveState(state);
+  updateHudStats();
+  renderItemsModal();
+}
+
+function openItemsModal() {
+  const modal = $('items-modal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  renderItemsModal();
+}
+
+function closeItemsModal() {
+  $('items-modal')?.classList.add('hidden');
+}
+
+function renderItemsModal() {
+  const body = $('items-modal-body');
+  if (!body) return;
+  const items = state.items || {};
+  const now = Date.now();
+  const radarLeft = Math.max(0, (Number(state.activeBuffs?.radarPulseUntil) || 0) - now);
+  const xpLeft = Math.max(0, (Number(state.activeBuffs?.xpFlaskUntil) || 0) - now);
+
+  const stampCandidates = ROADS
+    .filter((r) => !state.completedRoads.includes(r.id))
+    .map((r) => ({ road: r, pct: Math.round(getRoadRatio(r) * 100) }))
+    .filter((x) => x.pct >= 75)
+    .sort((a, b) => b.pct - a.pct)
+    .slice(0, 6);
+
+  const rowsHtml = ITEM_CATALOG.map((it) => {
+    const count = Number(items[it.id]) || 0;
+    const isBuffActive =
+      (it.id === 'radar_pulse' && radarLeft > 0) ||
+      (it.id === 'xp_flask' && xpLeft > 0);
+    const timerTxt = it.id === 'radar_pulse' && radarLeft > 0
+      ? formatRemainingMs(radarLeft)
+      : it.id === 'xp_flask' && xpLeft > 0
+        ? formatRemainingMs(xpLeft)
+        : '';
+
+    let actionHtml = '';
+    if (it.id === 'radar_pulse' || it.id === 'xp_flask') {
+      actionHtml = `<button class="item-use-btn" data-use-item="${it.id}" ${count <= 0 ? 'disabled' : ''} type="button">${isBuffActive ? '+Extend' : 'Activate'}</button>`;
+    } else if (it.id === 'streak_freeze') {
+      actionHtml = `<button class="item-use-btn" disabled type="button">${count > 0 ? 'Auto-Armed' : 'Empty'}</button>`;
+    } else if (it.id === 'road_stamp') {
+      actionHtml = `<button class="item-use-btn" disabled type="button">${stampCandidates.length ? 'Pick Below' : 'Walk 75%+'}</button>`;
+    } else if (it.id === 'compass_token') {
+      actionHtml = `<button class="item-use-btn" data-use-item="compass_token" ${count <= 0 ? 'disabled' : ''} type="button">Bonus Spin</button>`;
+    }
+
+    return `
+      <div class="item-row ${isBuffActive ? 'active-buff' : ''}">
+        <div class="item-icon-box">
+          <span>${it.icon}</span>
+          <span class="item-count-pill">${count}</span>
+        </div>
+        <div class="item-info">
+          <div class="item-title">
+            <span>${escapeHtml(it.name)}</span>
+            ${timerTxt ? `<span class="item-timer-tag">${timerTxt}</span>` : ''}
+          </div>
+          <div class="item-desc">${escapeHtml(it.shortDesc)}</div>
+        </div>
+        ${actionHtml}
+      </div>`;
+  }).join('');
+
+  const stampHtml = stampCandidates.length
+    ? `
+      <div class="stamp-candidates">
+        <div class="stamp-candidates-title">💮 Gap Closer — Roads Ready (75%+)</div>
+        ${stampCandidates.map(({ road, pct }) => `
+          <div class="stamp-candidate-row">
+            <span><strong>${escapeHtml(road.name)}</strong> · ${pct}%</span>
+            <button class="road-stamp-btn inline" data-stamp-road="${escapeHtml(road.id)}" ${(Number(items.road_stamp) || 0) <= 0 ? 'disabled' : ''} type="button">Stamp ✓</button>
+          </div>`).join('')}
+      </div>`
+    : '';
+
+  body.innerHTML = `
+    ${rowsHtml}
+    ${stampHtml}
+    <div class="shop-teaser">
+      🛍 <strong>Supply Drops:</strong> Walk within 200 m of any glowing <strong>local shop</strong> (emerald) or <strong>landmark</strong> (blue) beacon and tap it to roll for a sparing drop (24h cooldown per beacon). In-game Shop coming soon!
+    </div>`;
+
+  body.querySelectorAll('[data-use-item]').forEach((btn) => {
+    btn.onclick = () => activateConsumable(btn.dataset.useItem);
+  });
+  body.querySelectorAll('[data-stamp-road]').forEach((btn) => {
+    btn.onclick = () => {
+      const road = ROADS.find((r) => r.id === btn.dataset.stampRoad);
+      if (road) useRoadStampOnRoad(road);
+    };
+  });
 }
 
 function getRoadSegments(road) {
@@ -338,8 +777,20 @@ function syncScreenPlayerRig() {
   const avatarSlot = $('screen-player-avatar');
   const stage = $('map-stage');
   const active = isStreetOrbitMode();
+  const zoom = map ? map.getZoom() : 17.6;
 
-  if (rig) rig.classList.toggle('is-active', active);
+  // Full hero size at max close zoom (17.6+); smoothly shrinks down when zooming out!
+  const rigScale = Math.max(0.32, Math.min(1.0, Math.pow(2, (zoom - 17.6) * 0.45)));
+  const radarMult = getRadarMultiplier(state);
+  const markerScale = Math.max(0.42, Math.min(1.0, Math.pow(2, (zoom - 15.0) * 0.22)));
+
+  if (rig) {
+    rig.classList.toggle('is-active', active);
+    rig.classList.toggle('radar-boosted', radarMult > 1);
+    rig.style.setProperty('--rig-scale', rigScale.toFixed(3));
+    rig.style.setProperty('--radar-mult', String(radarMult));
+  }
+  document.documentElement.style.setProperty('--marker-scale', markerScale.toFixed(3));
   if (stage) stage.classList.toggle('orbit-mode', active);
 
   // In 3D street mode, horizontal finger drag orbits 360° around the player instead of panning away
@@ -550,17 +1001,27 @@ function initMap() {
     preferCanvas: true
   });
 
-  // Custom panes so travelled glowing roads & moving character sit crisply ABOVE fog
+  // Custom panes so Leaflet's z-index stack works cleanly:
+  // tiles (200) < overlay (400) < roads (430) < buildings (432) < fog (433) < player (455) < beacons (600) < popups (700)
   map.createPane('ni-roads-pane');
+  map.createPane('ni-buildings-pane');
+  map.createPane('ni-fog-pane');
   map.createPane('ni-player-pane');
   map.getPane('ni-roads-pane').classList.add('leaflet-ni-roads-pane');
+  map.getPane('ni-buildings-pane').classList.add('leaflet-ni-buildings-pane');
+  map.getPane('ni-fog-pane').classList.add('leaflet-ni-fog-pane');
   map.getPane('ni-player-pane').classList.add('leaflet-ni-player-pane');
 
-  fog = new FogOfWar(map, $('fog-canvas'));
+  const buildingsCanvasEl = $('buildings-canvas');
+  const fogCanvasEl = $('fog-canvas');
+  map.getPane('ni-buildings-pane').appendChild(buildingsCanvasEl);
+  map.getPane('ni-fog-pane').appendChild(fogCanvasEl);
+
+  fog = new FogOfWar(map, fogCanvasEl);
   fog.setOpacity(state.settings.fogOpacity);
   fog.setDefaultRadius(state.settings.revealRadiusMeters);
 
-  buildings3d = new Buildings3DLayer(map, $('buildings-canvas'));
+  buildings3d = new Buildings3DLayer(map, buildingsCanvasEl);
 
   // Load crisp Explorer Day map theme (or user's saved theme)
   applyMapTheme(state.settings.mapTheme);
@@ -655,6 +1116,9 @@ function initMap() {
         e.preventDefault();
       }
     }, true);
+
+    map.on('popupopen', () => stageEl.classList.add('has-open-popup'));
+    map.on('popupclose', () => stageEl.classList.remove('has-open-popup'));
   }
 
   // Smoothly tilt between 2D (zoomed out) and 3D (zoomed in)
@@ -681,6 +1145,14 @@ function initMap() {
     ? state.lastPosition
     : [54.8642, -6.2775];
   setPlayerMarker(startPos[0], startPos[1], 0, false);
+
+  // Immediately paint in the player's current white circle so everything outside stays hidden under fog!
+  if (!Array.isArray(state.revealedPoints) || state.revealedPoints.length === 0) {
+    state.revealedPoints = [[Number(startPos[0].toFixed(5)), Number(startPos[1].toFixed(5)), getEffectiveRevealRadius()]];
+    syncFogData();
+  }
+  syncFogBeacons();
+  startBuffTimerIfNeeded();
 
   // Open right in close Pokémon GO-style 3rd-person street view around the player
   map.setView(startPos, 17.6, { animate: false });
@@ -802,17 +1274,18 @@ function renderRoads() {
 
 function buildRoadPopup(road, thresholdPct = Math.round(getCompletionThreshold() * 100)) {
   const isDone = state.completedRoads.includes(road.id);
-  const samples = roadSamples.get(road.id) || road.coords;
-  const visited = state.roadProgress[road.id] || [];
-  const pct = isDone ? 100 : Math.min(99, Math.round((visited.length / Math.max(1, samples.length)) * 100));
+  const ratio = getRoadRatio(road);
+  const pct = isDone ? 100 : Math.min(99, Math.round(ratio * 100));
   const safeColor = sanitizeHexColor(state.settings.roadColor);
   const mid = road.coords[Math.floor(road.coords.length / 2)] || road.coords[0];
   const me = getPlayerPos();
   const distAway = distanceKm(me, mid);
   const dir = bearingToCardinal(bearingBetween(me, mid));
+  const stampsOwned = Number(state.items?.road_stamp) || 0;
+  const canStamp = !isDone && ratio >= 0.75;
 
   const div = document.createElement('div');
-  div.style.cssText = 'font-family:Inter,sans-serif;min-width:190px;';
+  div.style.cssText = 'font-family:Inter,sans-serif;min-width:195px;';
   div.innerHTML = `
     <div style="font-size:10.5px;font-weight:700;color:${isDone ? '#dc2626' : '#64748b'};text-transform:uppercase;letter-spacing:0.05em;">
       ${escapeHtml(road.code)} · ${escapeHtml(road.area)}
@@ -825,6 +1298,7 @@ function buildRoadPopup(road, thresholdPct = Math.round(getCompletionThreshold()
     <button id="popup-guide-btn" style="width:100%;background:${isDone ? '#334155' : safeColor};color:#fff;border:none;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;">
       ${isDone ? 'Highlight Road' : 'Mark as Walk Target'}
     </button>
+    ${canStamp ? `<button id="popup-stamp-btn" class="road-stamp-btn" type="button" ${stampsOwned <= 0 ? 'disabled' : ''}>💮 ${stampsOwned > 0 ? `Use Road Stamp (${stampsOwned})` : 'Need Road Stamp (75%+)'}</button>` : ''}
   `;
   setTimeout(() => {
     const btn = div.querySelector('#popup-guide-btn');
@@ -832,6 +1306,12 @@ function buildRoadPopup(road, thresholdPct = Math.round(getCompletionThreshold()
       btn.onclick = () => {
         map.closePopup();
         guideToRoad(road, true);
+      };
+    }
+    const stampBtn = div.querySelector('#popup-stamp-btn');
+    if (stampBtn) {
+      stampBtn.onclick = () => {
+        if (useRoadStampOnRoad(road)) map.closePopup();
       };
     }
   }, 0);
@@ -849,36 +1329,69 @@ function renderLandmarks() {
   }
   landmarkMarkers.clear();
 
+  const me = getPlayerPos();
+  const now = Date.now();
+
   for (const lm of LOCAL_LANDMARKS) {
     const discovered = state.discoveredLandmarks.includes(lm.id);
+    const isShop = lm.kind === 'shop';
+    const cd = getLandmarkCooldownRemaining(state, lm.id, now);
+    const dist = distanceKm(me, [lm.lat, lm.lng]);
+    const ready = cd === 0 && dist <= LANDMARK_INTERACT_RADIUS_KM;
+
     const icon = L.divIcon({
       className: '',
       html: `
-        <div class="landmark-beacon ${discovered ? 'discovered' : ''}">
+        <div class="landmark-beacon ${discovered ? 'discovered' : ''} ${isShop ? 'is-shop' : ''} ${ready ? 'drop-ready' : ''}">
           <span class="beacon-base"></span>
           <div class="beacon-stand">
             <span class="beacon-stem"></span>
             <span class="beacon-orb"></span>
           </div>
         </div>`,
-      iconSize: [28, 38],
-      iconAnchor: [14, 30]
+      iconSize: [28, 46],
+      iconAnchor: [14, 40]
     });
     const marker = L.marker([lm.lat, lm.lng], {
       icon,
-      pane: 'ni-roads-pane'
+      pane: 'markerPane'
     }).addTo(map);
 
     marker.bindPopup(() => {
       const isFound = state.discoveredLandmarks.includes(lm.id);
-      return `<div style="font-family:Inter,sans-serif;max-width:210px;">
-        <div style="font-size:10px;font-weight:700;text-transform:uppercase;color:#d97706;">${isFound ? 'Landmark Discovered' : 'Hidden Landmark'} · ${escapeHtml(lm.area)}</div>
-        <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${isFound ? escapeHtml(lm.name) : 'Undiscovered Site'}</div>
-        <div style="font-size:11.5px;color:#475569;">${isFound ? escapeHtml(lm.fact) : 'Walk closer to lift the fog and reveal this local site.'}</div>
-      </div>`;
+      const curMe = getPlayerPos();
+      const dKm = distanceKm(curMe, [lm.lat, lm.lng]);
+      const curCd = getLandmarkCooldownRemaining(state, lm.id);
+      const inRange = dKm <= LANDMARK_INTERACT_RADIUS_KM;
+      const btnText = curCd > 0
+        ? `⏳ Recharges in ${Math.ceil(curCd / 3600000)}h`
+        : inRange
+          ? `🎁 Claim Supply Drop`
+          : `Walk within 200 m (${formatDist(dKm)})`;
+
+      const div = document.createElement('div');
+      div.style.cssText = 'font-family:Inter,sans-serif;min-width:195px;max-width:225px;';
+      div.innerHTML = `
+        <span class="beacon-kind-tag ${isShop ? 'shop' : ''}">${isShop ? '🛍 Local Shop' : '★ Landmark'} · ${escapeHtml(lm.area)}</span>
+        <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${(isFound || isShop) ? escapeHtml(lm.name) : 'Undiscovered Site'}</div>
+        <div style="font-size:11.5px;color:#475569;">${(isFound || isShop) ? escapeHtml(lm.fact) : 'Walk closer to lift the fog and reveal this local site.'}</div>
+        <button class="landmark-claim-btn" type="button" ${(curCd > 0 || !inRange) ? 'disabled' : ''}>${btnText}</button>
+        <div style="font-size:10px;color:#64748b;margin-top:5px;">Tap when nearby for XP &amp; rare power-up drops</div>
+      `;
+      setTimeout(() => {
+        const btn = div.querySelector('.landmark-claim-btn');
+        if (btn && curCd === 0 && inRange) {
+          btn.onclick = () => {
+            map.closePopup();
+            claimLandmarkDrop(lm);
+          };
+        }
+      }, 0);
+      return div;
     });
     landmarkMarkers.set(lm.id, marker);
   }
+  syncFogBeacons();
 }
 
 function syncFogData() {
@@ -891,6 +1404,7 @@ function syncFogData() {
     }
   }
   fog.setData(state.revealedPoints, completedSegments);
+  syncFogBeacons();
 }
 
 function updateMiniAvatar() {
@@ -907,15 +1421,17 @@ function buildCharacterIcon(headingDeg, walking, view = 'back') {
   const svg = renderExplorerSvg(state.character, { size: 56, showShadow: true, view });
   const html = `
     <div class="player-marker-wrap">
-      <span class="player-pulse"></span>
-      <span class="player-pulse secondary"></span>
-      <span class="player-cast-shadow"></span>
-      <span class="player-ground-ring"></span>
-      <span class="player-cone" style="transform:rotate(${Math.round(headingDeg)}deg)"></span>
-      <div class="player-tilt-stand">
-        <span class="player-head-pip"></span>
-        <div class="player-character ${walking ? 'walking' : ''}">
-          ${svg}
+      <div class="player-marker-scale">
+        <span class="player-pulse"></span>
+        <span class="player-pulse secondary"></span>
+        <span class="player-cast-shadow"></span>
+        <span class="player-ground-ring"></span>
+        <span class="player-cone" style="transform:rotate(${Math.round(headingDeg)}deg)"></span>
+        <div class="player-tilt-stand">
+          <span class="player-head-pip"></span>
+          <div class="player-character ${walking ? 'walking' : ''}">
+            ${svg}
+          </div>
         </div>
       </div>
     </div>`;
@@ -1202,38 +1718,33 @@ function showToast({ type = 'road', icon = '✓', kicker, title, meta }) {
 }
 
 // ── Exploration, 90% Completion & Pavement Wiggle Room ───────────────────────
-function addRevealPoint(lat, lng, radiusMeters = state.settings.revealRadiusMeters) {
+function addRevealPoint(lat, lng, radiusMeters = getEffectiveRevealRadius()) {
   const pts = state.revealedPoints;
   const last = pts[pts.length - 1];
-  if (!last || distanceKm([last[0], last[1]], [lat, lng]) > 0.015) {
+  if (!last || distanceKm([last[0], last[1]], [lat, lng]) > 0.015 || (radiusMeters > (last[2] || 0) + 15)) {
     pts.push([Number(lat.toFixed(5)), Number(lng.toFixed(5)), radiusMeters]);
     syncFogData();
   }
 }
 
 function checkLandmarks(lat, lng) {
-  const radiusKm = Math.max(0.11, state.settings.revealRadiusMeters / 1000);
+  const radiusKm = Math.max(0.11, getEffectiveRevealRadius() / 1000);
   for (const lm of LOCAL_LANDMARKS) {
     if (state.discoveredLandmarks.includes(lm.id)) continue;
     const d = distanceKm([lat, lng], [lm.lat, lm.lng]);
     if (d <= radiusKm) {
       state.discoveredLandmarks.push(lm.id);
-      state.xp += lm.xp;
+      const gained = awardXp(lm.xp, lm.name);
       hasNewBadge = true;
-      landmarkMarkers.get(lm.id)?.setIcon(L.divIcon({
-        className: '',
-        html: '<div class="landmark-dot discovered"></div>',
-        iconSize: [14, 14],
-        iconAnchor: [7, 7]
-      }));
+      renderLandmarks();
       soundEngine.playLandmarkDiscovered();
       vibrate([30, 40, 30]);
       showToast({
         type: 'landmark',
-        icon: '★',
-        kicker: `Landmark Found · +${lm.xp} XP`,
+        icon: lm.kind === 'shop' ? '🛍' : '★',
+        kicker: `${lm.kind === 'shop' ? 'Local Shop' : 'Landmark'} Found · +${gained} XP`,
         title: lm.name,
-        meta: lm.area
+        meta: 'Tap the beacon to roll for a Supply Drop!'
       });
       checkAchievements();
       checkGearUnlocks();
@@ -1289,21 +1800,40 @@ function completeRoad(road, celebrationCoords = null) {
   }
 
   const meta = ROAD_CATEGORIES[road.category] || ROAD_CATEGORIES.residential;
-  let bonusXp = meta.xp;
+  let baseXp = meta.xp;
 
   if (sessionRoadsCompleted >= 2) {
-    bonusXp += Math.min(75, (sessionRoadsCompleted - 1) * 15);
+    baseXp += Math.min(75, (sessionRoadsCompleted - 1) * 15);
   }
 
   if (state.dailyChallengeRoadId === road.id && !state.dailyChallengeDone) {
     state.dailyChallengeDone = true;
     state.dailyChallengesCount = (state.dailyChallengesCount || 0) + 1;
-    bonusXp += 100;
+    baseXp += 100;
   }
 
-  state.xp += bonusXp;
+  let rouletteNote = '';
+  if (state.rouletteBonusRoadId && state.rouletteBonusRoadId === road.id) {
+    baseXp = Math.round(baseXp * 1.5);
+    state.rouletteBonusRoadId = null;
+    rouletteNote = ' · 🧭 +50%';
+  }
+
+  const gainedXp = awardXp(baseXp, road.name);
   updateStreak(state);
   state.bestStreakDays = Math.max(state.bestStreakDays || 0, state.streakDays || 0);
+  if (state._streakFreezeUsedNow) {
+    delete state._streakFreezeUsedNow;
+    setTimeout(() => {
+      showToast({
+        type: 'achievement',
+        icon: '❄️',
+        kicker: 'Streak Freeze Activated!',
+        title: `Day Streak Saved (${state.streakDays}d)!`,
+        meta: 'Your Rainy Day Pass kept your streak alive'
+      });
+    }, 850);
+  }
 
   if (weather.isRaining()) state.rainRoadCompleted = true;
   if (weather.activeCondition === 'heavy_rain' || weather.activeCondition === 'thunder') {
@@ -1313,10 +1843,11 @@ function completeRoad(road, celebrationCoords = null) {
   if (hour >= 20 || hour < 6) state.nightRoadCompleted = true;
   if (hour >= 5 && hour < 9) state.earlyBirdRoadCompleted = true;
 
-  // Reveal all points along the completed road
+  // Reveal all points along the completed road (+ generous surrounding band in FogOfWar!)
   const samples = roadSamples.get(road.id) || road.coords;
+  const roadRevealRad = Math.max(92, getEffectiveRevealRadius());
   for (let i = 0; i < samples.length; i += 2) {
-    state.revealedPoints.push([samples[i][0], samples[i][1], state.settings.revealRadiusMeters]);
+    state.revealedPoints.push([samples[i][0], samples[i][1], roadRevealRad]);
   }
 
   const remaining = Math.max(0, ROADS.length - state.completedRoads.length);
@@ -1329,11 +1860,12 @@ function completeRoad(road, celebrationCoords = null) {
   soundEngine.playRoadComplete();
   vibrate([60, 40, 120]);
 
+  const multTag = getXpMultiplier(state) > 1 ? ' (2×)' : '';
   const comboMeta = sessionRoadsCompleted >= 2 ? ` · 🔥 ${sessionRoadsCompleted} streak!` : '';
   showToast({
     type: 'road',
     icon: '🛣',
-    kicker: `Road Complete · +${bonusXp} XP${comboMeta}`,
+    kicker: `Road Complete · +${gainedXp} XP${multTag}${rouletteNote}${comboMeta}`,
     title: road.name,
     meta: `${road.area} · ${remaining} remaining`
   });
@@ -1512,14 +2044,14 @@ function checkAchievements() {
     if (state.unlockedAchievements.includes(ach.id)) continue;
     if (getAchievementProgress(ach) >= ach.target) {
       state.unlockedAchievements.push(ach.id);
-      state.xp += ach.xp;
+      const gained = awardXp(ach.xp, ach.title);
       hasNewBadge = true;
       setTimeout(() => {
         soundEngine.playAchievement();
         showToast({
           type: 'achievement',
           icon: '🏆',
-          kicker: `Achievement Unlocked · +${ach.xp} XP`,
+          kicker: `Achievement Unlocked · +${gained} XP`,
           title: ach.title,
           meta: ach.desc
         });
@@ -1606,9 +2138,15 @@ function updateHudStats() {
     comboChip.classList.toggle('hidden', sessionRoadsCompleted < 2);
   }
 
-  const { current } = getRank(state.xp);
-  $('drawer-rank-label').textContent = `${current.name} · ${state.xp.toLocaleString()} XP`;
+  const lvl = getLevelInfo(state.xp);
+  const lvlBadge = $('hud-level-badge');
+  if (lvlBadge) lvlBadge.textContent = lvl.isMax ? `LV ${MAX_LEVEL}` : `LV ${lvl.level}`;
+  const xpFill = $('hud-xp-fill');
+  if (xpFill) xpFill.style.width = `${lvl.pct.toFixed(1)}%`;
+
+  $('drawer-rank-label').textContent = `Lv ${lvl.level} / ${MAX_LEVEL} · ${lvl.rank.name} · ${state.xp.toLocaleString()} XP`;
   $('menu-badge').classList.toggle('hidden', !hasNewBadge);
+  updateHudBuffs();
   updateMiniAvatar();
 }
 
@@ -1674,7 +2212,9 @@ function renderStatsTab(body) {
   const pct = total ? Math.round((done / total) * 100) : 0;
   const circ = 2 * Math.PI * 34;
   const dashOffset = circ * (1 - pct / 100);
-  const { next } = getRank(state.xp);
+  const lvl = getLevelInfo(state.xp);
+  const freezeCount = Number(state.items?.streak_freeze) || 0;
+  const tokenCount = Number(state.items?.compass_token) || 0;
   const challengeRoad = ROADS.find((r) => r.id === state.dailyChallengeRoadId);
   const weeklyGoalKm = state.settings.weeklyGoalKm || 10;
   const goalPct = Math.min(100, Math.round(((state.totalDistanceKm || 0) % weeklyGoalKm || (state.totalDistanceKm >= weeklyGoalKm ? weeklyGoalKm : 0)) / weeklyGoalKm * 100));
@@ -1699,6 +2239,20 @@ function renderStatsTab(body) {
   }).join('');
 
   body.innerHTML = `
+    <div class="level-card">
+      <div class="level-card-top">
+        <div class="level-pill">Level ${lvl.level} <span>/ ${MAX_LEVEL}</span></div>
+        <div class="level-rank-tag">${escapeHtml(lvl.rank.name)}</div>
+      </div>
+      <div class="level-xp-track">
+        <div class="level-xp-fill" style="width:${lvl.pct.toFixed(1)}%"></div>
+      </div>
+      <div class="level-card-meta">
+        <span>${state.xp.toLocaleString()} XP total</span>
+        <span>${lvl.isMax ? 'Max Level Achieved!' : `${lvl.xpNeededForNext.toLocaleString()} XP to Level ${lvl.level + 1}`}</span>
+      </div>
+    </div>
+
     <div class="distance-hero">
       <div class="distance-hero-top">
         <div>
@@ -1708,7 +2262,7 @@ function renderStatsTab(body) {
         </div>
         <div class="streak-badge-box">
           <div class="streak-badge-num">🔥 ${state.streakDays || 0}</div>
-          <div class="streak-badge-lbl">Day Streak</div>
+          <div class="streak-badge-lbl">Day Streak${freezeCount > 0 ? `<span class="streak-freeze-pill">❄️ ${freezeCount}</span>` : ''}</div>
         </div>
       </div>
       <div class="distance-subgrid">
@@ -1742,7 +2296,7 @@ function renderStatsTab(body) {
         <h3>${done} roads walked</h3>
         <p>${remaining} left across Ballymena, Broughshane &amp; Ahoghill.</p>
         <p style="margin-top:5px;color:#fca5a5;font-size:11.5px;font-weight:600;">
-          ${next ? `${(next.minXp - state.xp).toLocaleString()} XP to ${escapeHtml(next.name)}` : 'Max Rank Achieved!'}
+          ${lvl.isMax ? 'Max Level 30 Achieved!' : `${lvl.xpNeededForNext.toLocaleString()} XP needed for Level ${lvl.level + 1}`}
         </p>
       </div>
     </div>
@@ -1758,11 +2312,11 @@ function renderStatsTab(body) {
       </div>
       <div class="stat-tile">
         <div class="stat-val">${state.discoveredLandmarks.length} / ${LOCAL_LANDMARKS.length}</div>
-        <div class="stat-lbl">Landmarks Found</div>
+        <div class="stat-lbl">Landmarks &amp; Shops</div>
       </div>
       <div class="stat-tile">
-        <div class="stat-val">${state.xp.toLocaleString()}</div>
-        <div class="stat-lbl">Total XP</div>
+        <div class="stat-val">Lv ${lvl.level}</div>
+        <div class="stat-lbl">${state.xp.toLocaleString()} XP</div>
       </div>
     </div>
 
@@ -1773,7 +2327,11 @@ function renderStatsTab(body) {
         <div class="challenge-name">${escapeHtml(challengeRoad.name)}</div>
         <div class="challenge-sub">${state.dailyChallengeDone ? 'Completed today ✓' : `${escapeHtml(challengeRoad.area)} · ${escapeHtml(formatDist(challengeRoad.lengthKm))}`}</div>
       </div>
-      ${state.dailyChallengeDone ? '' : `<button class="mini-btn accent" id="guide-daily-btn" type="button">Find</button>`}
+      ${state.dailyChallengeDone ? '' : `
+      <div class="challenge-actions">
+        <button class="mini-btn accent" id="guide-daily-btn" type="button">Find</button>
+        <button class="mini-btn" id="reroll-daily-btn" type="button" ${tokenCount <= 0 ? 'disabled' : ''} title="Use 1 Compass Token to pick a closer road">🧭 Reroll (${tokenCount})</button>
+      </div>`}
     </div>` : ''}
 
     <div class="challenge-card">
@@ -1809,6 +2367,8 @@ function renderStatsTab(body) {
       guideToRoad(challengeRoad, true);
     };
   }
+  const rerollDailyBtn = body.querySelector('#reroll-daily-btn');
+  if (rerollDailyBtn) rerollDailyBtn.onclick = rerollDailyChallengeCloser;
   const rouletteBtn = body.querySelector('#roulette-btn');
   if (rouletteBtn) rouletteBtn.onclick = spinRoadRoulette;
 
@@ -2061,16 +2621,22 @@ function renderRoadsTab(body) {
     return true;
   });
 
+  const stampsOwned = Number(state.items?.road_stamp) || 0;
   const shown = filtered.slice(0, 120);
   const listHtml = shown.map((road) => {
     const isDone = state.completedRoads.includes(road.id);
+    const ratio = getRoadRatio(road);
+    const pct = Math.round(ratio * 100);
+    const canStamp = !isDone && ratio >= 0.75;
+    const statusTxt = isDone ? 'Completed ✓' : pct > 0 ? `${pct}% walked` : 'Unexplored';
     return `
       <div class="road-item ${isDone ? 'done' : ''}">
         <div style="min-width:0;">
           <div class="road-title"><span class="road-code">${escapeHtml(road.code)}</span>${escapeHtml(road.name)}</div>
-          <div class="road-meta">${escapeHtml(road.area)} · ${escapeHtml(formatDist(road.lengthKm))} · ${isDone ? 'Completed ✓' : 'Unexplored'}</div>
+          <div class="road-meta">${escapeHtml(road.area)} · ${escapeHtml(formatDist(road.lengthKm))} · ${statusTxt}</div>
         </div>
         <div class="road-actions">
+          ${canStamp ? `<button class="road-stamp-btn inline" data-stamp-road="${escapeHtml(road.id)}" ${stampsOwned <= 0 ? 'disabled' : ''} type="button">💮 Stamp</button>` : ''}
           <button class="mini-btn ${isDone ? '' : 'accent'}" data-guide="${escapeHtml(road.id)}" type="button">${isDone ? 'View' : 'Target'}</button>
         </div>
       </div>`;
@@ -2110,6 +2676,12 @@ function renderRoadsTab(body) {
     btn.onclick = () => {
       roadsAreaFilter = btn.dataset.area;
       renderRoadsTab(body);
+    };
+  });
+  body.querySelectorAll('[data-stamp-road]').forEach((btn) => {
+    btn.onclick = () => {
+      const road = ROADS.find((r) => r.id === btn.dataset.stampRoad);
+      if (road && useRoadStampOnRoad(road)) renderRoadsTab(body);
     };
   });
   body.querySelectorAll('[data-guide]').forEach((btn) => {
@@ -2404,10 +2976,10 @@ function renderSettingsTab(body) {
 
       <div class="setting-row">
         <div>
-          <div class="setting-label">Fog Darkness</div>
-          <div class="setting-sub">${Math.round(s.fogOpacity * 100)}% (keep low to see map)</div>
+          <div class="setting-label">Exploration Fog</div>
+          <div class="setting-sub">${Math.round(s.fogOpacity * 100)}% (hides unexplored map until walked)</div>
         </div>
-        <input type="range" id="opt-fog" min="0.2" max="0.88" step="0.02" value="${s.fogOpacity}" />
+        <input type="range" id="opt-fog" min="0.4" max="0.98" step="0.02" value="${s.fogOpacity}" />
       </div>
 
       <div class="setting-row">
@@ -2841,16 +3413,21 @@ function applyStateToUI() {
   $('recenter-btn')?.classList.toggle('active', followPlayer);
   if (fog) {
     fog.setOpacity(s.fogOpacity);
-    fog.setDefaultRadius(s.revealRadiusMeters);
+    fog.setDefaultRadius(getEffectiveRevealRadius());
   }
   if (map) {
     applyMapTheme(s.mapTheme);
     updateRoadStyles();
     renderLandmarks();
+    if (!Array.isArray(state.revealedPoints) || state.revealedPoints.length === 0) {
+      const p = getPlayerPos();
+      state.revealedPoints = [[Number(p[0].toFixed(5)), Number(p[1].toFixed(5)), getEffectiveRevealRadius()]];
+    }
     syncFogData();
     updateMapTilt();
     refreshPlayerCharacterVisuals();
   }
+  startBuffTimerIfNeeded();
   updateHudStats();
   refreshDrawerIfOpen();
 }
@@ -2902,6 +3479,18 @@ function bindEvents() {
 
   // Random Unexplored Street Roulette FAB
   $('roulette-fab-btn').onclick = spinRoadRoulette;
+
+  // Explorer Bag & Power-Ups FAB + Modal
+  const itemsBtn = $('items-fab-btn');
+  if (itemsBtn) itemsBtn.onclick = openItemsModal;
+  const closeItemsBtn = $('close-items-btn');
+  if (closeItemsBtn) closeItemsBtn.onclick = closeItemsModal;
+  const itemsModal = $('items-modal');
+  if (itemsModal) {
+    itemsModal.addEventListener('click', (e) => {
+      if (e.target === itemsModal) closeItemsModal();
+    });
+  }
 
   // Compass button resets orbit camera smoothly back to North & requests sensor permissions
   $('compass-btn').onclick = async () => {

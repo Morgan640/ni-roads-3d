@@ -562,6 +562,217 @@ export const LOCAL_LANDMARKS = [
     lng: -6.3325,
     xp: 160,
     fact: 'Gateway village connecting Mid-Antrim north toward Ballymoney and the Causeway Coast.'
+  },
+  // ── Real Local Shops & Shopping Hubs (tap beacons for sparing Supply Drops!) ──
+  {
+    id: 'shop-fairhill-centre',
+    name: 'Fairhill Shopping Centre',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86939,
+    lng: -6.27380,
+    xp: 90,
+    fact: 'Ballymena’s major indoor shopping hub off Thomas Street, William Street & Broughshane Street.'
+  },
+  {
+    id: 'shop-tower-centre',
+    name: 'Tower Centre',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86529,
+    lng: -6.28022,
+    xp: 90,
+    fact: 'Long-running indoor shopping centre right along Wellington Street in town centre.'
+  },
+  {
+    id: 'shop-midtown-makers',
+    name: 'Midtown Makers',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86320,
+    lng: -6.27600,
+    xp: 85,
+    fact: '51–53 Church Street — home to 50+ local Northern Ireland makers, crafts & visitor info.'
+  },
+  {
+    id: 'shop-variety-market',
+    name: 'Ballymena Variety Market',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86750,
+    lng: -6.28000,
+    xp: 85,
+    fact: 'Ballymena’s lively Saturday market off Ballymoney Road with fresh produce & baking.'
+  },
+  {
+    id: 'shop-robin-adair',
+    name: 'Robin Adair Jewellers',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86280,
+    lng: -6.27560,
+    xp: 80,
+    fact: 'Independent Church Street jeweller and watchmaker serving Ballymena.'
+  },
+  {
+    id: 'shop-moore-electrics',
+    name: 'Moore Electrics',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86560,
+    lng: -6.27840,
+    xp: 80,
+    fact: 'Family-style local electrical & appliance shop right on Ballymoney Street.'
+  },
+  {
+    id: 'shop-country-furnishings',
+    name: 'Country Furnishings',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86480,
+    lng: -6.27180,
+    xp: 80,
+    fact: 'Homeware and furniture store along Broughshane Street.'
+  },
+  {
+    id: 'shop-brendans-harryville',
+    name: "Brendan's Store Harryville",
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.85860,
+    lng: -6.27460,
+    xp: 80,
+    fact: 'Well-known local furniture & home store in the heart of Harryville.'
+  },
+  {
+    id: 'shop-lidl-ballymena',
+    name: 'Lidl Castle Demesne',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86690,
+    lng: -6.28620,
+    xp: 80,
+    fact: 'Supermarket along Castle Demesne Link near People’s Park.'
+  },
+  {
+    id: 'shop-dunclug-centre',
+    name: 'Dunclug Shopping Centre',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.87940,
+    lng: -6.27150,
+    xp: 85,
+    fact: 'Neighbourhood shops serving Dunclug & northern Ballymena along Doury Road.'
+  },
+  {
+    id: 'shop-eurospar-doury',
+    name: 'EUROSPAR Doury Road',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.87460,
+    lng: -6.27120,
+    xp: 80,
+    fact: 'Popular local supermarket & coffee stop on Doury Road.'
+  },
+  {
+    id: 'shop-spar-rosses',
+    name: 'SPAR The Rosses',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.85480,
+    lng: -6.29250,
+    xp: 80,
+    fact: 'Retail park local store on Tullygarley Road serving western Ballymena.'
+  },
+  {
+    id: 'shop-spar-galgorm',
+    name: 'SPAR Galgorm',
+    area: 'Ballymena',
+    kind: 'shop',
+    lat: 54.86120,
+    lng: -6.31680,
+    xp: 85,
+    fact: 'Handy village convenience store on Fenaghy Road in Galgorm.'
+  },
+  {
+    id: 'shop-spar-ahoghill',
+    name: 'SPAR Ahoghill',
+    area: 'Ahoghill',
+    kind: 'shop',
+    lat: 54.86550,
+    lng: -6.34850,
+    xp: 90,
+    fact: '301 Galgorm Road — Ahoghill’s busy local shop, barista bar & post office stop.'
+  },
+  {
+    id: 'shop-spar-broughshane',
+    name: 'SPAR Broughshane',
+    area: 'Broughshane',
+    kind: 'shop',
+    lat: 54.88190,
+    lng: -6.21450,
+    xp: 90,
+    fact: 'Village grocery store right in the centre of Broughshane.'
+  },
+  {
+    id: 'shop-merchant-broughshane',
+    name: 'Merchant Fish & Chips',
+    area: 'Broughshane',
+    kind: 'shop',
+    lat: 54.88250,
+    lng: -6.21300,
+    xp: 90,
+    fact: '82 Main Street — favourite local chippy on Broughshane’s award-winning Main Street.'
+  },
+  {
+    id: 'shop-nigel-allison-gallery',
+    name: 'Nigel Allison Art Gallery',
+    area: 'Broughshane',
+    kind: 'shop',
+    lat: 54.88060,
+    lng: -6.21720,
+    xp: 95,
+    fact: '5 Main Street — independent gallery showcasing County Antrim landscapes.'
+  },
+  {
+    id: 'shop-maine-bakeries',
+    name: 'Maine Bakeries',
+    area: 'Cullybackey',
+    kind: 'shop',
+    lat: 54.89290,
+    lng: -6.34260,
+    xp: 90,
+    fact: '77 Main Street — beloved traditional bakery serving Cullybackey.'
+  },
+  {
+    id: 'shop-hub-cullybackey',
+    name: 'The Hub Gift Shop',
+    area: 'Cullybackey',
+    kind: 'shop',
+    lat: 54.89190,
+    lng: -6.34140,
+    xp: 90,
+    fact: 'Community craft & gift shop supporting Bann Maine West on Main Street.'
+  },
+  {
+    id: 'shop-moby-chip',
+    name: 'The Moby Chip',
+    area: 'Cullybackey',
+    kind: 'shop',
+    lat: 54.89310,
+    lng: -6.34320,
+    xp: 85,
+    fact: '80 Main Street — popular fish & chip shop in Cullybackey village.'
+  },
+  {
+    id: 'shop-supervalu-portglenone',
+    name: 'SuperValu Portglenone',
+    area: 'Ahoghill',
+    kind: 'shop',
+    lat: 54.87120,
+    lng: -6.46950,
+    xp: 110,
+    fact: 'Main Street supermarket along the scenic River Bann crossing.'
   }
 ];
 
@@ -752,3 +963,57 @@ export const RANKS = [
   { name: 'Ballymena Legend', minXp: 16000 },
   { name: 'County Antrim Sovereign', minXp: 25000 }
 ];
+
+export const MAX_LEVEL = 30;
+
+/**
+ * Cumulative XP required to reach a given level (1..30).
+ * Smooth, motivating early curve (Lv 2 at 150 XP) scaling up to Level 30 (~52,200 XP).
+ */
+export function xpForLevel(level) {
+  const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)));
+  if (lv <= 1) return 0;
+  let total = 0;
+  for (let i = 1; i < lv; i++) {
+    total += 150 + (i - 1) * 120;
+  }
+  return total;
+}
+
+export function getLevelInfo(xp) {
+  const safeXp = Math.max(0, Math.floor(Number(xp) || 0));
+  let level = 1;
+  for (let lv = 2; lv <= MAX_LEVEL; lv++) {
+    if (safeXp >= xpForLevel(lv)) level = lv;
+    else break;
+  }
+  const isMax = level >= MAX_LEVEL;
+  const currentLevelXp = xpForLevel(level);
+  const nextLevelXp = isMax ? currentLevelXp : xpForLevel(level + 1);
+  const xpIntoLevel = Math.max(0, safeXp - currentLevelXp);
+  const xpSpan = isMax ? 1 : Math.max(1, nextLevelXp - currentLevelXp);
+  const xpNeededForNext = isMax ? 0 : Math.max(0, nextLevelXp - safeXp);
+  const pct = isMax ? 100 : Math.max(0, Math.min(100, (xpIntoLevel / xpSpan) * 100));
+
+  let rank = RANKS[0];
+  for (let i = RANKS.length - 1; i >= 0; i--) {
+    if (safeXp >= RANKS[i].minXp) {
+      rank = RANKS[i];
+      break;
+    }
+  }
+
+  return {
+    level,
+    maxLevel: MAX_LEVEL,
+    isMax,
+    currentLevelXp,
+    nextLevelXp,
+    xpIntoLevel,
+    xpSpan,
+    xpNeededForNext,
+    pct,
+    rank
+  };
+}
+

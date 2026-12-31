@@ -5,6 +5,7 @@
  */
 
 import { DEFAULT_CHARACTER, sanitizeCharacter } from './data/wardrobe.js';
+import { DEFAULT_ITEMS, DEFAULT_BUFFS, sanitizeItems, sanitizeBuffs } from './items.js';
 
 const STORAGE_KEY = 'ballymena_roads_state_v3';
 
@@ -16,8 +17,8 @@ export const DEFAULT_SETTINGS = {
   batteryEcoMode: false,
   weatherEffects: true,
   mapTheme: 'atlas',        // 'atlas' | 'dark' | 'trails' | 'topo'
-  fogOpacity: 0.36,
-  revealRadiusMeters: 80,   // Street-level reveal halo around character
+  fogOpacity: 0.94,         // Base map hidden under fog until explored!
+  revealRadiusMeters: 68,   // Street-level white circle reveal radius around explorer
   gpsToleranceMeters: 14,   // Pavement wiggle room (~14m) so walking either side counts
   completionThreshold: 0.9, // 90% travelled completes the road
   roadColor: '#ef4444',
@@ -29,14 +30,18 @@ export const DEFAULT_SETTINGS = {
 
 export function createDefaultState() {
   return {
-    version: 2,
+    version: 3,
     completedRoads: [],      // array of road IDs
     roadProgress: {},        // { [roadId]: number[] (indices of visited waypoints) }
     revealedPoints: [],      // array of [lat, lng, radiusMeters]
     discoveredLandmarks: [], // array of landmark IDs
+    landmarkClaims: {},      // { [landmarkId]: lastClaimTimestampMs }
     unlockedAchievements: [],// array of achievement IDs
     unlockedGear: ['hat:cap', 'shirt:trail_red', 'shoes:everyday'],
     character: { ...DEFAULT_CHARACTER },
+    items: { ...DEFAULT_ITEMS },
+    activeBuffs: { ...DEFAULT_BUFFS },
+    rouletteBonusRoadId: null,
     totalDistanceKm: 0,
     todayDate: null,
     todayDistanceKm: 0,
@@ -88,7 +93,7 @@ export function sanitizeSettings(raw) {
     batteryEcoMode: typeof s.batteryEcoMode === 'boolean' ? s.batteryEcoMode : DEFAULT_SETTINGS.batteryEcoMode,
     weatherEffects: typeof s.weatherEffects === 'boolean' ? s.weatherEffects : DEFAULT_SETTINGS.weatherEffects,
     mapTheme: ALLOWED_MAP_THEMES.has(s.mapTheme) ? s.mapTheme : DEFAULT_SETTINGS.mapTheme,
-    fogOpacity: clampNum(s.fogOpacity, 0.15, 0.92, DEFAULT_SETTINGS.fogOpacity),
+    fogOpacity: clampNum(s.fogOpacity, 0.15, 0.98, DEFAULT_SETTINGS.fogOpacity),
     revealRadiusMeters: Math.round(clampNum(s.revealRadiusMeters, 30, 300, DEFAULT_SETTINGS.revealRadiusMeters)),
     gpsToleranceMeters: Math.round(clampNum(s.gpsToleranceMeters, 6, 40, DEFAULT_SETTINGS.gpsToleranceMeters)),
     completionThreshold: clampNum(s.completionThreshold, 0.5, 1.0, DEFAULT_SETTINGS.completionThreshold),
@@ -113,6 +118,20 @@ export function sanitizeState(raw) {
       if (!Array.isArray(v)) continue;
       roadProgress[k] = Array.from(new Set(v.filter((n) => Number.isInteger(n) && n >= 0 && n < 100000))).slice(0, 5000);
       keys++;
+    }
+  }
+
+  const landmarkClaims = {};
+  if (raw.landmarkClaims && typeof raw.landmarkClaims === 'object' && !Array.isArray(raw.landmarkClaims)) {
+    let keys = 0;
+    for (const [k, v] of Object.entries(raw.landmarkClaims)) {
+      if (keys >= 500) break;
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      const ts = Number(v);
+      if (Number.isFinite(ts) && ts > 0) {
+        landmarkClaims[k.slice(0, 120)] = Math.round(ts);
+        keys++;
+      }
     }
   }
 
@@ -146,16 +165,26 @@ export function sanitizeState(raw) {
     ...safeStringList(raw.unlockedGear, 200)
   ]));
 
+  const settings = sanitizeSettings(raw.settings);
+  // One-time upgrade for older v2 saves sitting on the old translucent 0.36 default
+  if ((Number(raw.version) || 1) < 3 && Math.abs(settings.fogOpacity - 0.36) < 0.01) {
+    settings.fogOpacity = DEFAULT_SETTINGS.fogOpacity;
+  }
+
   return {
     ...base,
-    version: 2,
+    version: 3,
     completedRoads: safeStringList(raw.completedRoads),
     roadProgress,
     revealedPoints,
     discoveredLandmarks: safeStringList(raw.discoveredLandmarks, 500),
+    landmarkClaims,
     unlockedAchievements: safeStringList(raw.unlockedAchievements, 500),
     unlockedGear,
     character: sanitizeCharacter(raw.character),
+    items: sanitizeItems(raw.items),
+    activeBuffs: sanitizeBuffs(raw.activeBuffs),
+    rouletteBonusRoadId: typeof raw.rouletteBonusRoadId === 'string' ? raw.rouletteBonusRoadId.slice(0, 160) : null,
     totalDistanceKm: clampNum(raw.totalDistanceKm, 0, 1000000, 0),
     todayDate: safeDateStr(raw.todayDate),
     todayDistanceKm: clampNum(raw.todayDistanceKm, 0, 10000, 0),
@@ -176,7 +205,7 @@ export function sanitizeState(raw) {
     dailyChallengeDone: Boolean(raw.dailyChallengeDone),
     lastPosition,
     settingsModifiedAt: Math.round(clampNum(raw.settingsModifiedAt, 0, 9999999999999, 0)),
-    settings: sanitizeSettings(raw.settings)
+    settings
   };
 }
 
@@ -256,16 +285,35 @@ export function updateStreak(state) {
   const today = getTodayKey();
   if (state.lastActiveDate === today) return false;
 
-  const yesterday = new Date();
-  yesterday.setDate(yesterday.getDate() - 1);
-  const yKey = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+  const fmtDate = (offsetDays) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offsetDays);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
+  const yKey = fmtDate(-1);
+  const twoDaysAgoKey = fmtDate(-2);
+  let freezeUsed = false;
 
   if (state.lastActiveDate === yKey) {
     state.streakDays = (state.streakDays || 0) + 1;
+  } else if (
+    state.lastActiveDate === twoDaysAgoKey &&
+    (state.streakDays || 0) > 0 &&
+    state.items &&
+    (state.items.streak_freeze || 0) > 0
+  ) {
+    // Rainy Day Pass protects the streak automatically when 1 day is missed!
+    state.items.streak_freeze = Math.max(0, state.items.streak_freeze - 1);
+    state.streakDays = (state.streakDays || 0) + 1;
+    freezeUsed = true;
   } else {
     state.streakDays = 1;
   }
   state.lastActiveDate = today;
+  if (freezeUsed) {
+    state._streakFreezeUsedNow = true;
+  }
   return true;
 }
 

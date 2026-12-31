@@ -504,6 +504,30 @@ export function mergeStates(accountState, guestState) {
     Number(guestState.bestStreakDays) || 0
   );
 
+  // Preserve consumable items (take max per item), active buffs, and beacon claim cooldowns
+  const items = {};
+  const itemKeys = new Set([
+    ...Object.keys(accountState.items || {}),
+    ...Object.keys(guestState.items || {})
+  ]);
+  for (const k of itemKeys) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    items[k] = Math.max(Number(accountState.items?.[k]) || 0, Number(guestState.items?.[k]) || 0);
+  }
+  const activeBuffs = {
+    radarPulseUntil: Math.max(Number(accountState.activeBuffs?.radarPulseUntil) || 0, Number(guestState.activeBuffs?.radarPulseUntil) || 0),
+    xpFlaskUntil: Math.max(Number(accountState.activeBuffs?.xpFlaskUntil) || 0, Number(guestState.activeBuffs?.xpFlaskUntil) || 0)
+  };
+  const landmarkClaims = {};
+  const claimKeys = new Set([
+    ...Object.keys(accountState.landmarkClaims || {}),
+    ...Object.keys(guestState.landmarkClaims || {})
+  ]);
+  for (const k of claimKeys) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    landmarkClaims[k] = Math.max(Number(accountState.landmarkClaims?.[k]) || 0, Number(guestState.landmarkClaims?.[k]) || 0);
+  }
+
   return {
     ...accountState,
     completedRoads: union(accountState.completedRoads, guestState.completedRoads),
@@ -511,6 +535,10 @@ export function mergeStates(accountState, guestState) {
     unlockedAchievements: union(accountState.unlockedAchievements, guestState.unlockedAchievements),
     unlockedGear: union(accountState.unlockedGear, guestState.unlockedGear),
     character,
+    items,
+    activeBuffs,
+    landmarkClaims,
+    rouletteBonusRoadId: accountState.rouletteBonusRoadId || guestState.rouletteBonusRoadId || null,
     roadProgress: { ...roadProgress },
     revealedPoints: revealedPoints.slice(-4500),
     totalDistanceKm: Math.max(Number(accountState.totalDistanceKm) || 0, Number(guestState.totalDistanceKm) || 0),
