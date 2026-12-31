@@ -210,6 +210,8 @@ let targetRoadId = null;
 let targetLineLayer = null;
 let targetBeaconMarker = null;
 let playerMarker = null;
+let explorerRingCircle = null;
+let explorerRingRenderer = null;
 let accuracyCircle = null;
 let lastMarkerSig = '';
 let lastScreenAvatarSig = '';
@@ -344,6 +346,7 @@ function updateHudBuffs() {
   if (fog) {
     fog.setDefaultRadius(getEffectiveRevealRadius());
   }
+  syncExplorerRing();
 
   const badge = $('items-fab-badge');
   if (badge) {
@@ -358,6 +361,7 @@ function updateHudBuffs() {
     buffTimerInterval = null;
     if (fog) fog.setDefaultRadius(state.settings.revealRadiusMeters);
     syncFogData();
+    syncExplorerRing();
     syncScreenPlayerRig();
   }
 }
@@ -970,7 +974,6 @@ function guideToRoad(road, announce = true) {
   $('recenter-btn')?.classList.remove('active');
   syncScreenPlayerRig();
   map.fitBounds(L.latLngBounds(road.coords), { padding: [96, 96], maxZoom: 17 });
-  roadLayers.get(road.id)?.openPopup();
 
   if (announce) {
     const me = getPlayerPos();
@@ -1011,6 +1014,7 @@ function initMap() {
   map.getPane('ni-buildings-pane').classList.add('leaflet-ni-buildings-pane');
   map.getPane('ni-fog-pane').classList.add('leaflet-ni-fog-pane');
   map.getPane('ni-player-pane').classList.add('leaflet-ni-player-pane');
+  explorerRingRenderer = L.svg({ pane: 'ni-player-pane' });
 
   const buildingsCanvasEl = $('buildings-canvas');
   const fogCanvasEl = $('fog-canvas');
@@ -1220,7 +1224,7 @@ function renderRoads() {
         lineJoin: 'round',
         pane: 'ni-roads-pane'
       }).addTo(map);
-      baseLine.bindPopup(() => buildRoadPopup(road, thresholdPct));
+      baseLine.on('click', () => openRoadModal(road, thresholdPct));
       roadLayers.set(road.id, baseLine);
 
       // Crisp specular center lane stripe catching daylight/glow
@@ -1256,7 +1260,7 @@ function renderRoads() {
         lineJoin: 'round',
         pane: 'overlayPane'
       }).addTo(map);
-      baseLine.bindPopup(() => buildRoadPopup(road, thresholdPct));
+      baseLine.on('click', () => openRoadModal(road, thresholdPct));
       roadLayers.set(road.id, baseLine);
     }
 
@@ -1272,50 +1276,110 @@ function renderRoads() {
   }
 }
 
-function buildRoadPopup(road, thresholdPct = Math.round(getCompletionThreshold() * 100)) {
+function closeNodeModal() {
+  $('node-modal')?.classList.add('hidden');
+}
+
+function openRoadModal(road, thresholdPct = Math.round(getCompletionThreshold() * 100)) {
+  const modal = $('node-modal');
+  const body = $('node-modal-body');
+  if (!modal || !body) return;
+
   const isDone = state.completedRoads.includes(road.id);
   const ratio = getRoadRatio(road);
   const pct = isDone ? 100 : Math.min(99, Math.round(ratio * 100));
-  const safeColor = sanitizeHexColor(state.settings.roadColor);
   const mid = road.coords[Math.floor(road.coords.length / 2)] || road.coords[0];
   const me = getPlayerPos();
   const distAway = distanceKm(me, mid);
   const dir = bearingToCardinal(bearingBetween(me, mid));
   const stampsOwned = Number(state.items?.road_stamp) || 0;
   const canStamp = !isDone && ratio >= 0.75;
+  const safeColor = sanitizeHexColor(state.settings.roadColor);
 
-  const div = document.createElement('div');
-  div.style.cssText = 'font-family:Inter,sans-serif;min-width:195px;';
-  div.innerHTML = `
-    <div style="font-size:10.5px;font-weight:700;color:${isDone ? '#dc2626' : '#64748b'};text-transform:uppercase;letter-spacing:0.05em;">
-      ${escapeHtml(road.code)} · ${escapeHtml(road.area)}
+  body.innerHTML = `
+    <div class="node-medallion is-road">${isDone ? '✓' : '🛣'}</div>
+    <span class="beacon-kind-tag">${escapeHtml(road.code)} · ${escapeHtml(road.area)}</span>
+    <h2 id="node-modal-title" class="node-modal-title">${escapeHtml(road.name)}</h2>
+    <p class="node-modal-desc">${isDone ? 'You’ve completed this road and lifted the fog along it!' : `Walk ${thresholdPct}% of this street to mark it complete and reveal the surrounding neighbourhood.`}</p>
+    <div class="node-modal-meta">
+      <span class="node-stat-chip">📏 ${escapeHtml(formatDist(road.lengthKm))}</span>
+      <span class="node-stat-chip">${isDone ? '✓ 100%' : `${pct}% walked`}</span>
+      <span class="node-stat-chip">📍 ${escapeHtml(formatDist(distAway))} ${escapeHtml(dir)}</span>
     </div>
-    <div style="font-size:14px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${escapeHtml(road.name)}</div>
-    <div style="font-size:11.5px;color:#475569;margin-bottom:9px;">
-      ${escapeHtml(formatDist(road.lengthKm))} · ${isDone ? 'Completed ✓' : `${pct}% (completes at ${thresholdPct}%)`}<br/>
-      <span style="color:#64748b;">${escapeHtml(formatDist(distAway))} ${escapeHtml(dir)} from you</span>
+    <div class="node-modal-actions">
+      <button id="node-guide-btn" class="node-primary-btn" style="background:${isDone ? '#334155' : safeColor};" type="button">
+        ${isDone ? 'Highlight Road' : 'Mark as Walk Target'}
+      </button>
+      ${canStamp ? `<button id="node-stamp-btn" class="road-stamp-btn" type="button" ${stampsOwned <= 0 ? 'disabled' : ''}>💮 ${stampsOwned > 0 ? `Use Road Stamp (${stampsOwned})` : 'Need Road Stamp (75%+)'}</button>` : ''}
     </div>
-    <button id="popup-guide-btn" style="width:100%;background:${isDone ? '#334155' : safeColor};color:#fff;border:none;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;cursor:pointer;">
-      ${isDone ? 'Highlight Road' : 'Mark as Walk Target'}
-    </button>
-    ${canStamp ? `<button id="popup-stamp-btn" class="road-stamp-btn" type="button" ${stampsOwned <= 0 ? 'disabled' : ''}>💮 ${stampsOwned > 0 ? `Use Road Stamp (${stampsOwned})` : 'Need Road Stamp (75%+)'}</button>` : ''}
   `;
-  setTimeout(() => {
-    const btn = div.querySelector('#popup-guide-btn');
-    if (btn) {
-      btn.onclick = () => {
-        map.closePopup();
-        guideToRoad(road, true);
-      };
-    }
-    const stampBtn = div.querySelector('#popup-stamp-btn');
-    if (stampBtn) {
-      stampBtn.onclick = () => {
-        if (useRoadStampOnRoad(road)) map.closePopup();
-      };
-    }
-  }, 0);
-  return div;
+
+  body.querySelector('#node-guide-btn').onclick = () => {
+    closeNodeModal();
+    guideToRoad(road, true);
+  };
+  const stampBtn = body.querySelector('#node-stamp-btn');
+  if (stampBtn) {
+    stampBtn.onclick = () => {
+      if (useRoadStampOnRoad(road)) closeNodeModal();
+    };
+  }
+  modal.classList.remove('hidden');
+}
+
+function openLandmarkModal(lm) {
+  const modal = $('node-modal');
+  const body = $('node-modal-body');
+  if (!modal || !body) return;
+
+  const isFound = state.discoveredLandmarks.includes(lm.id);
+  const isShop = lm.kind === 'shop';
+  const curMe = getPlayerPos();
+  const dKm = distanceKm(curMe, [lm.lat, lm.lng]);
+  const dir = bearingToCardinal(bearingBetween(curMe, [lm.lat, lm.lng]));
+  const curCd = getLandmarkCooldownRemaining(state, lm.id);
+  const inRange = dKm <= LANDMARK_INTERACT_RADIUS_KM;
+
+  const btnText = curCd > 0
+    ? `⏳ Recharges in ${Math.ceil(curCd / 3600000)}h`
+    : inRange
+      ? '🎁 Claim Supply Drop'
+      : `Walk within 200 m (${formatDist(dKm)})`;
+
+  const medallionClass = isFound ? 'is-discovered' : isShop ? 'is-shop' : '';
+  const medallionIcon = isShop ? '🛍' : isFound ? '★' : '📍';
+  const tagText = isShop
+    ? `🛍 Local Shop · ${escapeHtml(lm.area)}`
+    : `${isFound ? '★ Discovered' : 'Hidden Landmark'} · ${escapeHtml(lm.area)}`;
+  const titleText = (isFound || isShop) ? lm.name : 'Undiscovered Landmark';
+  const descText = (isFound || isShop)
+    ? lm.fact
+    : 'Walk closer to lift the fog, uncover this local spot, and claim XP plus a sparing Supply Drop.';
+
+  body.innerHTML = `
+    <div class="node-medallion ${medallionClass}">${medallionIcon}</div>
+    <span class="beacon-kind-tag ${isShop ? 'shop' : ''}">${tagText}</span>
+    <h2 id="node-modal-title" class="node-modal-title">${escapeHtml(titleText)}</h2>
+    <p class="node-modal-desc">${escapeHtml(descText)}</p>
+    <div class="node-modal-meta">
+      <span class="node-stat-chip">📍 ${escapeHtml(formatDist(dKm))} ${escapeHtml(dir)}</span>
+      <span class="node-stat-chip">✨ +${isFound ? 25 : lm.xp} XP</span>
+      <span class="node-stat-chip">${curCd > 0 ? `⏳ ${Math.ceil(curCd / 3600000)}h` : inRange ? '✓ In Range' : 'Walk Closer'}</span>
+    </div>
+    <div class="node-modal-actions">
+      <button id="node-claim-btn" class="landmark-claim-btn" type="button" ${(curCd > 0 || !inRange) ? 'disabled' : ''}>${btnText}</button>
+    </div>
+    <p class="node-modal-note">Tap when within 200 m for XP &amp; rare power-up drops (24h cooldown per beacon).</p>
+  `;
+
+  const claimBtn = body.querySelector('#node-claim-btn');
+  if (claimBtn && curCd === 0 && inRange) {
+    claimBtn.onclick = () => {
+      closeNodeModal();
+      claimLandmarkDrop(lm);
+    };
+  }
+  modal.classList.remove('hidden');
 }
 
 function updateRoadStyles() {
@@ -1357,37 +1421,9 @@ function renderLandmarks() {
       pane: 'markerPane'
     }).addTo(map);
 
-    marker.bindPopup(() => {
-      const isFound = state.discoveredLandmarks.includes(lm.id);
-      const curMe = getPlayerPos();
-      const dKm = distanceKm(curMe, [lm.lat, lm.lng]);
-      const curCd = getLandmarkCooldownRemaining(state, lm.id);
-      const inRange = dKm <= LANDMARK_INTERACT_RADIUS_KM;
-      const btnText = curCd > 0
-        ? `⏳ Recharges in ${Math.ceil(curCd / 3600000)}h`
-        : inRange
-          ? `🎁 Claim Supply Drop`
-          : `Walk within 200 m (${formatDist(dKm)})`;
-
-      const div = document.createElement('div');
-      div.style.cssText = 'font-family:Inter,sans-serif;min-width:195px;max-width:225px;';
-      div.innerHTML = `
-        <span class="beacon-kind-tag ${isShop ? 'shop' : ''}">${isShop ? '🛍 Local Shop' : '★ Landmark'} · ${escapeHtml(lm.area)}</span>
-        <div style="font-size:13.5px;font-weight:700;color:#0f172a;margin:2px 0 4px;">${(isFound || isShop) ? escapeHtml(lm.name) : 'Undiscovered Site'}</div>
-        <div style="font-size:11.5px;color:#475569;">${(isFound || isShop) ? escapeHtml(lm.fact) : 'Walk closer to lift the fog and reveal this local site.'}</div>
-        <button class="landmark-claim-btn" type="button" ${(curCd > 0 || !inRange) ? 'disabled' : ''}>${btnText}</button>
-        <div style="font-size:10px;color:#64748b;margin-top:5px;">Tap when nearby for XP &amp; rare power-up drops</div>
-      `;
-      setTimeout(() => {
-        const btn = div.querySelector('.landmark-claim-btn');
-        if (btn && curCd === 0 && inRange) {
-          btn.onclick = () => {
-            map.closePopup();
-            claimLandmarkDrop(lm);
-          };
-        }
-      }, 0);
-      return div;
+    marker.on('click', (e) => {
+      L.DomEvent.stopPropagation(e);
+      openLandmarkModal(lm);
     });
     landmarkMarkers.set(lm.id, marker);
   }
@@ -1443,6 +1479,51 @@ function buildCharacterIcon(headingDeg, walking, view = 'back') {
   });
 }
 
+function syncExplorerRing(lat = null, lng = null) {
+  if (!map) return;
+  let posLat = lat;
+  let posLng = lng;
+  if (posLat === null || posLng === null) {
+    if (playerMarker) {
+      const ll = playerMarker.getLatLng();
+      posLat = ll.lat;
+      posLng = ll.lng;
+    } else if (Array.isArray(state?.lastPosition) && state.lastPosition.length === 2) {
+      posLat = state.lastPosition[0];
+      posLng = state.lastPosition[1];
+    } else {
+      return;
+    }
+  }
+  const radiusM = getEffectiveRevealRadius();
+  const boosted = getRadarMultiplier(state) > 1;
+  const styleOpts = {
+    color: boosted ? '#38bdf8' : '#ffffff',
+    weight: 2.2,
+    opacity: 0.92,
+    fillColor: boosted ? '#38bdf8' : '#bae6fd',
+    fillOpacity: boosted ? 0.14 : 0.08
+  };
+  if (!explorerRingCircle) {
+    explorerRingCircle = L.circle([posLat, posLng], {
+      radius: radiusM,
+      renderer: explorerRingRenderer || undefined,
+      pane: 'ni-player-pane',
+      interactive: false,
+      className: boosted ? 'explorer-world-ring radar-boosted' : 'explorer-world-ring',
+      ...styleOpts
+    }).addTo(map);
+  } else {
+    explorerRingCircle.setLatLng([posLat, posLng]);
+    explorerRingCircle.setRadius(radiusM);
+    explorerRingCircle.setStyle(styleOpts);
+    const el = explorerRingCircle.getElement?.();
+    if (el) {
+      el.classList.toggle('radar-boosted', boosted);
+    }
+  }
+}
+
 function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters = null) {
   const view = map && map.getZoom() >= 14.2 ? 'back' : 'front';
   const ch = state.character || DEFAULT_CHARACTER;
@@ -1460,6 +1541,7 @@ function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters =
       playerMarker.setIcon(buildCharacterIcon(headingDeg, walking, view));
     }
   }
+  syncExplorerRing(lat, lng);
   syncScreenPlayerRig();
 
   // Show exact GPS accuracy ring around the character when live GPS provides it
@@ -2724,7 +2806,7 @@ function renderAwardsTab(body) {
           $('recenter-btn').classList.remove('active');
           closeDrawer();
           map.flyTo([lm.lat, lm.lng], 16, { duration: 0.7 });
-          setTimeout(() => landmarkMarkers.get(lm.id)?.openPopup(), 750);
+          setTimeout(() => openLandmarkModal(lm), 750);
         }
       };
     });
@@ -3320,7 +3402,8 @@ function renderSettingsTab(body) {
   };
   body.querySelector('#opt-radius').oninput = (e) => {
     s.revealRadiusMeters = parseInt(e.target.value, 10);
-    fog.setDefaultRadius(s.revealRadiusMeters);
+    fog.setDefaultRadius(getEffectiveRevealRadius());
+    syncExplorerRing();
     markSettingsModified();
     saveState(state);
   };
@@ -3424,6 +3507,7 @@ function applyStateToUI() {
       state.revealedPoints = [[Number(p[0].toFixed(5)), Number(p[1].toFixed(5)), getEffectiveRevealRadius()]];
     }
     syncFogData();
+    syncExplorerRing();
     updateMapTilt();
     refreshPlayerCharacterVisuals();
   }
@@ -3491,6 +3575,22 @@ function bindEvents() {
       if (e.target === itemsModal) closeItemsModal();
     });
   }
+
+  // Full-screen upright Landmark / Shop / Road Info Modal
+  const closeNodeBtn = $('close-node-modal-btn');
+  if (closeNodeBtn) closeNodeBtn.onclick = closeNodeModal;
+  const nodeModal = $('node-modal');
+  if (nodeModal) {
+    nodeModal.addEventListener('click', (e) => {
+      if (e.target === nodeModal) closeNodeModal();
+    });
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeNodeModal();
+      closeItemsModal();
+    }
+  });
 
   // Compass button resets orbit camera smoothly back to North & requests sensor permissions
   $('compass-btn').onclick = async () => {

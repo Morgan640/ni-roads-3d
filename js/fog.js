@@ -149,7 +149,7 @@ export class FogOfWar {
     ctx.lineJoin = 'round';
 
     const refLat = this.map.getCenter().lat || 54.8645;
-    const roadRadiusPx = Math.max(16, this._metersToPixels(Math.max(92, this.defaultRadiusMeters * 1.45), refLat));
+    const roadRadiusPx = Math.max(1.5, this._metersToPixels(Math.max(92, this.defaultRadiusMeters * 1.45), refLat));
 
     if (this.completedPolylines.length > 0) {
       // Soft outer feathered neighbourhood unlock (~105m each side)
@@ -171,13 +171,14 @@ export class FogOfWar {
     }
 
     // 3. Paint in the real map colour everywhere the player's white circle has walked!
+    // Uses true world-meter radius (no large pixel floor) so zooming out never expands revealed fog.
     for (let i = 0; i < this.points.length; i++) {
       const pt = this.points[i];
       const lat = pt[0];
       const lng = pt[1];
       const radiusM = pt[2] || this.defaultRadiusMeters;
       const p = this.map.latLngToContainerPoint([lat, lng]);
-      const rPx = Math.max(18, this._metersToPixels(radiusM, lat));
+      const rPx = Math.max(0.8, this._metersToPixels(radiusM, lat));
 
       if (p.x + rPx < 0 || p.x - rPx > w || p.y + rPx < 0 || p.y - rPx > h) continue;
 
