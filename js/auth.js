@@ -462,6 +462,24 @@ export function mergeStates(accountState, guestState) {
   const guestActive = typeof guestState.lastActiveDate === 'string' ? guestState.lastActiveDate : '';
   const lastActiveDate = acctActive >= guestActive ? (acctActive || null) : (guestActive || null);
 
+  // Merge today's distance/road count cleanly
+  const acctToday = typeof accountState.todayDate === 'string' ? accountState.todayDate : '';
+  const guestToday = typeof guestState.todayDate === 'string' ? guestState.todayDate : '';
+  let todayDate = acctToday || guestToday || null;
+  let todayDistanceKm = Math.max(Number(accountState.todayDistanceKm) || 0, Number(guestState.todayDistanceKm) || 0);
+  let todayRoadsCount = Math.max(Number(accountState.todayRoadsCount) || 0, Number(guestState.todayRoadsCount) || 0);
+  if (acctToday && guestToday && acctToday !== guestToday) {
+    if (acctToday > guestToday) {
+      todayDate = acctToday;
+      todayDistanceKm = Number(accountState.todayDistanceKm) || 0;
+      todayRoadsCount = Number(accountState.todayRoadsCount) || 0;
+    } else {
+      todayDate = guestToday;
+      todayDistanceKm = Number(guestState.todayDistanceKm) || 0;
+      todayRoadsCount = Number(guestState.todayRoadsCount) || 0;
+    }
+  }
+
   // Only let guest settings override account settings if guest actually modified them more recently
   const acctSettingsTs = Number(accountState.settingsModifiedAt) || 0;
   const guestSettingsTs = Number(guestState.settingsModifiedAt) || 0;
@@ -469,6 +487,9 @@ export function mergeStates(accountState, guestState) {
   const settings = preferGuestSettings
     ? { ...(accountState.settings || {}), ...(guestState.settings || {}) }
     : { ...(guestState.settings || {}), ...(accountState.settings || {}) };
+  const character = preferGuestSettings
+    ? (guestState.character || accountState.character)
+    : (accountState.character || guestState.character);
   const settingsModifiedAt = Math.max(acctSettingsTs, guestSettingsTs);
 
   const isValidPos = (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]));
@@ -476,16 +497,29 @@ export function mergeStates(accountState, guestState) {
     ? [Number(guestState.lastPosition[0]), Number(guestState.lastPosition[1])]
     : (isValidPos(accountState.lastPosition) ? [Number(accountState.lastPosition[0]), Number(accountState.lastPosition[1])] : null);
 
+  const streakDays = Math.max(Number(accountState.streakDays) || 0, Number(guestState.streakDays) || 0);
+  const bestStreakDays = Math.max(
+    streakDays,
+    Number(accountState.bestStreakDays) || 0,
+    Number(guestState.bestStreakDays) || 0
+  );
+
   return {
     ...accountState,
     completedRoads: union(accountState.completedRoads, guestState.completedRoads),
     discoveredLandmarks: union(accountState.discoveredLandmarks, guestState.discoveredLandmarks),
     unlockedAchievements: union(accountState.unlockedAchievements, guestState.unlockedAchievements),
+    unlockedGear: union(accountState.unlockedGear, guestState.unlockedGear),
+    character,
     roadProgress: { ...roadProgress },
     revealedPoints: revealedPoints.slice(-4500),
     totalDistanceKm: Math.max(Number(accountState.totalDistanceKm) || 0, Number(guestState.totalDistanceKm) || 0),
+    todayDate,
+    todayDistanceKm,
+    todayRoadsCount,
     xp: Math.max(Number(accountState.xp) || 0, Number(guestState.xp) || 0),
-    streakDays: Math.max(Number(accountState.streakDays) || 0, Number(guestState.streakDays) || 0),
+    streakDays,
+    bestStreakDays,
     lastActiveDate,
     dailyChallengesCount: Math.max(Number(accountState.dailyChallengesCount) || 0, Number(guestState.dailyChallengesCount) || 0),
     dailyChallengeDate,
@@ -501,6 +535,32 @@ export function mergeStates(accountState, guestState) {
     settings,
     settingsModifiedAt
   };
+}
+
+/**
+ * Return public-safe leaderboard rows for all local accounts (never exposes
+ * emails, password hashes, salts, recovery codes, or session tokens).
+ */
+export function getLeaderboardEntries(activeUserId = null, activeState = null) {
+  const users = loadUsers();
+  const rows = [];
+  for (const u of users) {
+    const isYou = Boolean(activeUserId && u.id === activeUserId);
+    const st = isYou && activeState ? activeState : loadAccountState(u.id);
+    if (!st) continue;
+    rows.push({
+      id: u.id,
+      displayName: String(u.displayName || 'Explorer').slice(0, 32),
+      roadsCount: Array.isArray(st.completedRoads) ? st.completedRoads.length : 0,
+      distanceKm: Math.max(0, Number(st.totalDistanceKm) || 0),
+      xp: Math.max(0, Number(st.xp) || 0),
+      streakDays: Math.max(0, Number(st.streakDays) || 0),
+      character: st.character || null,
+      isYou,
+      isBot: false
+    });
+  }
+  return rows;
 }
 
 export async function signUp({ displayName, email, password }) {

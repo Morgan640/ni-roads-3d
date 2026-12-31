@@ -35,12 +35,20 @@ export class SensorManager {
     this.watchId = navigator.geolocation.watchPosition(
       (pos) => {
         this.onGpsStatus?.('active');
+        const rawSpeed = pos.coords ? pos.coords.speed : null;
+        const speedMs = typeof rawSpeed === 'number' && Number.isFinite(rawSpeed) && rawSpeed >= 0
+          ? rawSpeed
+          : null;
         this.onPosition?.({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
           accuracy: pos.coords.accuracy,
-          speedKmh: pos.coords.speed ? Math.max(0, pos.coords.speed * 3.6) : 0,
-          heading: pos.coords.heading
+          speedMs,
+          speedKmh: speedMs !== null ? speedMs * 3.6 : null,
+          heading: pos.coords.heading,
+          timestamp: typeof pos.timestamp === 'number' && Number.isFinite(pos.timestamp)
+            ? pos.timestamp
+            : Date.now()
         });
       },
       (err) => {
@@ -146,4 +154,100 @@ export function distanceKm(a, b) {
     Math.sin(dLat / 2) ** 2 +
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLng / 2) ** 2;
   return R * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+export const SPEED_WARN_MS = 6.7;       // ~15 mph
+export const SPEED_RESET_MS = 2.2352;   // 5 mph — re-arms warning after slowing down
+export const SPEED_SUSTAIN_MS = 3000;   // 3 consecutive seconds above threshold
+
+/**
+ * Safety speed monitor that ignores null/invalid GPS speeds, requires speed > 15 mph (6.7 m/s)
+ * sustained for >= 3 consecutive seconds across at least 2 readings (to prevent GPS drift spikes),
+ * and supports "I'm a Passenger" dismissal until speed drops below 5 mph (or session end).
+ */
+export class SpeedSafetyMonitor {
+  constructor({
+    warnMs = SPEED_WARN_MS,
+    resetMs = SPEED_RESET_MS,
+    sustainMs = SPEED_SUSTAIN_MS,
+    onChange = null
+  } = {}) {
+    this.warnMs = warnMs;
+    this.resetMs = resetMs;
+    this.sustainMs = sustainMs;
+    this.onChange = onChange;
+
+    this.highSpeedSinceMs = null;
+    this.highSpeedSamples = 0;
+    this.passengerDismissed = false;
+    this.modalVisible = false;
+    this.lastSpeedMs = null;
+  }
+
+  update(speedMs, nowMs = Date.now()) {
+    // Ignore null, undefined, NaN, or negative speeds gracefully
+    if (typeof speedMs !== 'number' || !Number.isFinite(speedMs) || speedMs < 0) {
+      return { visible: this.modalVisible, changed: false, speedMs: this.lastSpeedMs };
+    }
+
+    const t = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+    this.lastSpeedMs = speedMs;
+    let changed = false;
+
+    if (speedMs < this.resetMs) {
+      // Dropped below 5 mph: reset timer, re-arm passenger dismissal, auto-clear modal
+      this.highSpeedSinceMs = null;
+      this.highSpeedSamples = 0;
+      this.passengerDismissed = false;
+      if (this.modalVisible) {
+        this.modalVisible = false;
+        changed = true;
+      }
+    } else if (speedMs > this.warnMs) {
+      if (this.highSpeedSinceMs === null) {
+        this.highSpeedSinceMs = t;
+        this.highSpeedSamples = 1;
+      } else {
+        this.highSpeedSamples += 1;
+      }
+      const sustainedMs = t - this.highSpeedSinceMs;
+      if (!this.passengerDismissed && this.highSpeedSamples >= 2 && sustainedMs >= this.sustainMs) {
+        if (!this.modalVisible) {
+          this.modalVisible = true;
+          changed = true;
+        }
+      }
+    } else {
+      // Between 5 mph and 15 mph: not consecutively exceeding 15 mph
+      this.highSpeedSinceMs = null;
+      this.highSpeedSamples = 0;
+    }
+
+    const snapshot = { visible: this.modalVisible, changed, speedMs };
+    if (changed && this.onChange) this.onChange(snapshot);
+    return snapshot;
+  }
+
+  dismissAsPassenger() {
+    this.passengerDismissed = true;
+    const changed = this.modalVisible;
+    this.modalVisible = false;
+    this.highSpeedSinceMs = null;
+    this.highSpeedSamples = 0;
+    const snapshot = { visible: false, changed, speedMs: this.lastSpeedMs };
+    if (changed && this.onChange) this.onChange(snapshot);
+    return snapshot;
+  }
+
+  reset() {
+    this.highSpeedSinceMs = null;
+    this.highSpeedSamples = 0;
+    this.passengerDismissed = false;
+    const changed = this.modalVisible;
+    this.modalVisible = false;
+    this.lastSpeedMs = null;
+    const snapshot = { visible: false, changed, speedMs: null };
+    if (changed && this.onChange) this.onChange(snapshot);
+    return snapshot;
+  }
 }

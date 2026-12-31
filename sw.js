@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v8';
+const CACHE_NAME = 'ni-roads-v11';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const STATIC_ASSETS = [
   './js/sensors.js',
   './js/storage.js',
   './js/data/ni-roads.js',
+  './js/data/wardrobe.js',
   './js/data/antrim-roads.json',
   './assets/icon-192.png',
   './assets/icon-512.png',

@@ -4,6 +4,8 @@
  * achievements, streaks, XP, and user settings to localStorage.
  */
 
+import { DEFAULT_CHARACTER, sanitizeCharacter } from './data/wardrobe.js';
+
 const STORAGE_KEY = 'ballymena_roads_state_v3';
 
 export const DEFAULT_SETTINGS = {
@@ -12,28 +14,36 @@ export const DEFAULT_SETTINGS = {
   batterySaverAuto: true,
   weatherEffects: true,
   weatherOverride: 'live', // 'live' | 'clear' | 'drizzle' | 'rain' | 'heavy_rain' | 'thunder' | 'snow' | 'fog'
-  fogOpacity: 0.62,
-  revealRadiusMeters: 75,   // Street-level reveal halo around character
-  gpsToleranceMeters: 12,   // Tight pavement wiggle room (~12m) so parallel roads don't trigger
+  mapTheme: 'atlas',        // 'atlas' | 'dark' | 'trails' | 'topo'
+  fogOpacity: 0.56,
+  revealRadiusMeters: 80,   // Street-level reveal halo around character
+  gpsToleranceMeters: 14,   // Pavement wiggle room (~14m) so walking either side counts
   completionThreshold: 0.9, // 90% travelled completes the road
   roadColor: '#ef4444',
   units: 'km',              // 'km' | 'mi'
-  simSpeed: 1.2,            // multiplier for Demo Drive
   followPlayer: true,
-  map3dEnabled: true
+  map3dEnabled: true,
+  weeklyGoalKm: 10,         // Addictive weekly walking target
+  showPaceRivals: true      // Optional local Ballymena benchmark pace rivals on leaderboard
 };
 
 export function createDefaultState() {
   return {
-    version: 1,
+    version: 2,
     completedRoads: [],      // array of road IDs
     roadProgress: {},        // { [roadId]: number[] (indices of visited waypoints) }
     revealedPoints: [],      // array of [lat, lng, radiusMeters]
     discoveredLandmarks: [], // array of landmark IDs
     unlockedAchievements: [],// array of achievement IDs
+    unlockedGear: ['hat:cap', 'shirt:trail_red', 'shoes:everyday'],
+    character: { ...DEFAULT_CHARACTER },
     totalDistanceKm: 0,
+    todayDate: null,
+    todayDistanceKm: 0,
+    todayRoadsCount: 0,
     xp: 0,
     streakDays: 0,
+    bestStreakDays: 0,
     lastActiveDate: null,
     rainRoadCompleted: false,
     stormRoadCompleted: false,
@@ -54,6 +64,8 @@ export function createDefaultState() {
 const ALLOWED_WEATHER_OVERRIDES = new Set([
   'live', 'clear', 'drizzle', 'rain', 'heavy_rain', 'thunder', 'snow', 'fog'
 ]);
+
+const ALLOWED_MAP_THEMES = new Set(['atlas', 'dark', 'trails', 'topo']);
 
 export function sanitizeHexColor(color, fallback = DEFAULT_SETTINGS.roadColor) {
   return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color) ? color : fallback;
@@ -78,15 +90,17 @@ export function sanitizeSettings(raw) {
     batterySaverAuto: typeof s.batterySaverAuto === 'boolean' ? s.batterySaverAuto : DEFAULT_SETTINGS.batterySaverAuto,
     weatherEffects: typeof s.weatherEffects === 'boolean' ? s.weatherEffects : DEFAULT_SETTINGS.weatherEffects,
     weatherOverride: ALLOWED_WEATHER_OVERRIDES.has(s.weatherOverride) ? s.weatherOverride : DEFAULT_SETTINGS.weatherOverride,
-    fogOpacity: clampNum(s.fogOpacity, 0.15, 0.95, DEFAULT_SETTINGS.fogOpacity),
+    mapTheme: ALLOWED_MAP_THEMES.has(s.mapTheme) ? s.mapTheme : DEFAULT_SETTINGS.mapTheme,
+    fogOpacity: clampNum(s.fogOpacity, 0.15, 0.92, DEFAULT_SETTINGS.fogOpacity),
     revealRadiusMeters: Math.round(clampNum(s.revealRadiusMeters, 30, 300, DEFAULT_SETTINGS.revealRadiusMeters)),
     gpsToleranceMeters: Math.round(clampNum(s.gpsToleranceMeters, 6, 40, DEFAULT_SETTINGS.gpsToleranceMeters)),
     completionThreshold: clampNum(s.completionThreshold, 0.5, 1.0, DEFAULT_SETTINGS.completionThreshold),
     roadColor: sanitizeHexColor(s.roadColor),
     units: s.units === 'mi' ? 'mi' : 'km',
-    simSpeed: clampNum(s.simSpeed, 0.3, 4.0, DEFAULT_SETTINGS.simSpeed),
     followPlayer: typeof s.followPlayer === 'boolean' ? s.followPlayer : DEFAULT_SETTINGS.followPlayer,
-    map3dEnabled: typeof s.map3dEnabled === 'boolean' ? s.map3dEnabled : DEFAULT_SETTINGS.map3dEnabled
+    map3dEnabled: typeof s.map3dEnabled === 'boolean' ? s.map3dEnabled : DEFAULT_SETTINGS.map3dEnabled,
+    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm)),
+    showPaceRivals: typeof s.showPaceRivals === 'boolean' ? s.showPaceRivals : DEFAULT_SETTINGS.showPaceRivals
   };
 }
 
@@ -129,18 +143,30 @@ export function sanitizeState(raw) {
       : null;
 
   const safeDateStr = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const streakDays = Math.round(clampNum(raw.streakDays, 0, 100000, 0));
+  const bestStreakDays = Math.max(streakDays, Math.round(clampNum(raw.bestStreakDays, 0, 100000, 0)));
+  const unlockedGear = Array.from(new Set([
+    ...base.unlockedGear,
+    ...safeStringList(raw.unlockedGear, 200)
+  ]));
 
   return {
     ...base,
-    version: 1,
+    version: 2,
     completedRoads: safeStringList(raw.completedRoads),
     roadProgress,
     revealedPoints,
     discoveredLandmarks: safeStringList(raw.discoveredLandmarks, 500),
     unlockedAchievements: safeStringList(raw.unlockedAchievements, 500),
+    unlockedGear,
+    character: sanitizeCharacter(raw.character),
     totalDistanceKm: clampNum(raw.totalDistanceKm, 0, 1000000, 0),
+    todayDate: safeDateStr(raw.todayDate),
+    todayDistanceKm: clampNum(raw.todayDistanceKm, 0, 10000, 0),
+    todayRoadsCount: Math.round(clampNum(raw.todayRoadsCount, 0, 10000, 0)),
     xp: Math.round(clampNum(raw.xp, 0, 100000000, 0)),
-    streakDays: Math.round(clampNum(raw.streakDays, 0, 100000, 0)),
+    streakDays,
+    bestStreakDays,
     lastActiveDate: safeDateStr(raw.lastActiveDate),
     rainRoadCompleted: Boolean(raw.rainRoadCompleted),
     stormRoadCompleted: Boolean(raw.stormRoadCompleted),
