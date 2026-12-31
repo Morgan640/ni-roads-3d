@@ -204,19 +204,17 @@ html, body {
   to { background-position-x: 560px; }
 }
 
-/* Generous square overscan centered on the player's feet pivot (50%, 74%)
-   so 360-degree camera orbit NEVER exposes blank map edges! */
+/* Smart responsive overscan centered on player's feet pivot (50%, 74%)
+   so 360° camera orbit stays silky 60fps with ZERO blank edges! */
 #map-tilt-layer {
   position: absolute;
   top: 74%;
   left: 50%;
-  width: 2400px;
-  height: 2400px;
-  margin-top: -1200px;
-  margin-left: -1200px;
+  width: clamp(1860px, 192vmax, 2160px);
+  height: clamp(1860px, 192vmax, 2160px);
   transform-origin: 50% 50%;
   transform-style: preserve-3d;
-  transform: perspective(76vh) rotateX(var(--map-tilt, 0deg)) scale(var(--map-scale, 1));
+  transform: translate(-50%, -50%) perspective(76vh) rotateX(var(--map-tilt, 0deg)) scale(var(--map-scale, 1));
   transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
@@ -225,14 +223,37 @@ html, body {
   position: absolute;
   inset: 0;
   transform-origin: 50% 50%;
-  transform: rotateZ(var(--map-yaw, 0deg));
+  transform: rotateZ(var(--map-yaw, 0deg)) translateZ(0);
+  backface-visibility: hidden;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
+}
+
+/* Circular horizon during 3D orbit removes the 45° square corner permanently at 0 extra GPU cost */
+#map-stage.orbit-mode #map-yaw-layer {
+  border-radius: 50%;
+  overflow: hidden;
 }
 
 #map-stage.tilt-anim-off #map-tilt-layer,
 #map-stage.yaw-anim-off #map-yaw-layer {
   transition: none;
+}
+
+/* Pause decorative GPU filters & animations during active drag or eco mode for buttery FPS & battery life */
+#map-stage.orbit-dragging .sky-clouds,
+#map-stage.orbit-dragging .screen-radar-pulse,
+#map-stage.orbit-dragging .beacon-stand,
+#map-stage.orbit-dragging .screen-player-avatar,
+body.eco-mode .sky-clouds {
+  animation-play-state: paused !important;
+}
+
+#map-stage.orbit-dragging .leaflet-pane.leaflet-ni-roads-pane canvas,
+#map-stage.orbit-dragging .leaflet-pane.leaflet-overlay-pane canvas,
+body.eco-mode .leaflet-pane.leaflet-ni-roads-pane canvas,
+body.eco-mode .leaflet-pane.leaflet-overlay-pane canvas {
+  filter: none !important;
 }
 
 #map {
@@ -330,29 +351,29 @@ html, body {
     to bottom,
     rgba(168, 220, 248, 0.0) 0%,
     rgba(168, 220, 248, 0.0) 22%,
-    rgba(168, 220, 248, 0.80) 32%,
-    rgba(186, 230, 253, 0.44) 39%,
-    rgba(186, 230, 253, 0.0) 50%
+    rgba(168, 220, 248, 0.88) 34%,
+    rgba(186, 230, 253, 0.50) 41%,
+    rgba(186, 230, 253, 0.0) 53%
   );
 }
 #map-stage[data-time="dawn"] #horizon-fade {
-  background: linear-gradient(to bottom, transparent 22%, rgba(244, 174, 138, 0.80) 32%, rgba(196, 181, 253, 0.42) 39%, transparent 50%);
+  background: linear-gradient(to bottom, transparent 22%, rgba(244, 174, 138, 0.86) 34%, rgba(196, 181, 253, 0.46) 41%, transparent 53%);
 }
 #map-stage[data-time="dusk"] #horizon-fade,
 #map-stage[data-time="night"] #horizon-fade,
 #map-stage.map-theme-dark #horizon-fade {
-  background: linear-gradient(to bottom, transparent 22%, rgba(92, 134, 198, 0.82) 32%, rgba(74, 114, 178, 0.44) 40%, rgba(44, 78, 140, 0) 52%);
+  background: linear-gradient(to bottom, transparent 22%, rgba(92, 134, 198, 0.90) 34%, rgba(74, 114, 178, 0.48) 42%, rgba(44, 78, 140, 0) 54%);
 }
 #map-stage[data-weather="rain"] #horizon-fade,
 #map-stage[data-weather="heavy_rain"] #horizon-fade,
 #map-stage[data-weather="thunder"] #horizon-fade {
-  background: linear-gradient(to bottom, transparent 22%, rgba(92, 124, 158, 0.82) 32%, rgba(72, 100, 132, 0.44) 40%, transparent 50%);
+  background: linear-gradient(to bottom, transparent 22%, rgba(92, 124, 158, 0.88) 34%, rgba(72, 100, 132, 0.48) 42%, transparent 53%);
 }
 #map-stage[data-weather="snow"] #horizon-fade {
-  background: linear-gradient(to bottom, transparent 22%, rgba(216, 234, 255, 0.84) 32%, rgba(216, 234, 255, 0.42) 40%, transparent 50%);
+  background: linear-gradient(to bottom, transparent 22%, rgba(216, 234, 255, 0.90) 34%, rgba(216, 234, 255, 0.46) 42%, transparent 53%);
 }
 #map-stage[data-weather="fog"] #horizon-fade {
-  background: linear-gradient(to bottom, transparent 22%, rgba(186, 206, 224, 0.86) 32%, rgba(198, 214, 228, 0.46) 40%, transparent 52%);
+  background: linear-gradient(to bottom, transparent 22%, rgba(186, 206, 224, 0.92) 34%, rgba(198, 214, 228, 0.50) 42%, transparent 54%);
 }
 
 #fog-canvas,

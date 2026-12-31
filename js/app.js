@@ -41,7 +41,14 @@ import {
 import { soundEngine } from './audio.js';
 import { FogOfWar } from './fog.js';
 import { Buildings3DLayer } from './buildings3d.js';
-import { downloadOfflinePack, getOfflineCacheStats, clearOfflineTiles } from './offline.js';
+import {
+  downloadOfflinePack,
+  getOfflineCacheStats,
+  clearOfflineTiles,
+  isInsideOfflineRange,
+  distanceFromOfflinePackMiles,
+  OFFLINE_RADIUS_MILES
+} from './offline.js';
 import { WeatherEngine } from './weather.js';
 import { SensorManager, SpeedSafetyMonitor, bearingBetween, distanceKm, shortestAngleDelta } from './sensors.js';
 import {
@@ -310,9 +317,9 @@ function isStreetOrbitMode() {
 function setCameraYaw(deg, instant = false) {
   if (!Number.isFinite(deg)) return;
   cameraYawDeg = deg;
-  const stage = $('map-stage');
-  if (instant && stage) {
-    stage.classList.add('yaw-anim-off');
+  if (!instant) {
+    const stage = $('map-stage');
+    if (stage) stage.classList.remove('yaw-anim-off');
   }
   document.documentElement.style.setProperty('--map-yaw', `${cameraYawDeg.toFixed(2)}deg`);
   if (buildings3d) {
@@ -324,11 +331,6 @@ function setCameraYaw(deg, instant = false) {
   const degEl = $('compass-deg');
   if (needle) needle.style.transform = `rotate(${cameraYawDeg.toFixed(1)}deg)`;
   if (degEl) degEl.textContent = `${String(Math.round(normalizedHeading) % 360).padStart(3, '0')}°`;
-
-  if (instant && stage) {
-    void stage.offsetWidth;
-    stage.classList.remove('yaw-anim-off');
-  }
 }
 
 function syncScreenPlayerRig() {
@@ -541,6 +543,10 @@ function initMap() {
     minZoom: 9,
     maxZoom: 20,
     zoomControl: false,
+    doubleClickZoom: false,
+    boxZoom: false,
+    touchZoom: 'center',
+    scrollWheelZoom: 'center',
     preferCanvas: true
   });
 
@@ -571,17 +577,25 @@ function initMap() {
     }
   });
 
-  // 360° touch / finger / mouse horizontal drag orbits the 3D camera smoothly around the player
+  // Prevent double-tap from ever shifting/teleporting the character off-center
   const stageEl = $('map-stage');
   if (stageEl) {
     let pointerId = null;
     let startX = 0;
     let startYaw = 0;
+    let latestYaw = 0;
+    let yawRafId = null;
     let moved = false;
     let suppressNextClick = false;
     const isInteractiveTarget = (el) => Boolean(
       el && el.closest && el.closest('.leaflet-popup, .leaflet-popup-pane, .hud-top, .hud-right, .hud-bottom, .menu-drawer, .modal-backdrop, #auth-gate, #speed-warning-modal, button, a, input, select')
     );
+
+    stageEl.addEventListener('dblclick', (e) => {
+      if (isInteractiveTarget(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    }, true);
 
     stageEl.addEventListener('pointerdown', (e) => {
       if (!isStreetOrbitMode()) return;
@@ -590,8 +604,15 @@ function initMap() {
       pointerId = e.pointerId;
       startX = e.clientX;
       startYaw = cameraYawDeg;
+      latestYaw = cameraYawDeg;
       moved = false;
     });
+
+    const flushYaw = () => {
+      yawRafId = null;
+      if (pointerId === null && !moved) return;
+      setCameraYaw(latestYaw, true);
+    };
 
     window.addEventListener('pointermove', (e) => {
       if (pointerId === null || e.pointerId !== pointerId) return;
@@ -599,16 +620,26 @@ function initMap() {
       if (!moved && Math.abs(dx) < 5) return;
       if (!moved) {
         moved = true;
-        stageEl.classList.add('orbit-dragging');
+        stageEl.classList.add('yaw-anim-off', 'orbit-dragging');
+        buildings3d?.setOrbiting(true);
       }
-      setCameraYaw(startYaw - dx * 0.45, true);
-    });
+      latestYaw = startYaw - dx * 0.45;
+      if (yawRafId === null) {
+        yawRafId = requestAnimationFrame(flushYaw);
+      }
+    }, { passive: true });
 
     const endOrbit = (e) => {
       if (pointerId === null || (e && e.pointerId !== pointerId)) return;
+      if (yawRafId !== null) {
+        cancelAnimationFrame(yawRafId);
+        yawRafId = null;
+        if (moved) setCameraYaw(latestYaw, true);
+      }
       pointerId = null;
-      stageEl.classList.remove('orbit-dragging');
+      stageEl.classList.remove('orbit-dragging', 'yaw-anim-off');
       if (moved) {
+        buildings3d?.setOrbiting(false);
         suppressNextClick = true;
         setTimeout(() => { suppressNextClick = false; }, 120);
       }
@@ -2341,14 +2372,15 @@ function renderSettingsTab(body) {
     </div>
 
     <div class="offline-pack-card">
-      <div class="setting-label" style="display:flex;align-items:center;gap:6px;">📥 Offline Asset Pack</div>
+      <div class="setting-label" style="display:flex;align-items:center;gap:6px;">📥 Offline 20-Mile Pack</div>
       <div id="offline-status" class="setting-sub">Checking offline storage…</div>
       <div id="offline-progress-wrap" class="offline-progress-track hidden">
         <div id="offline-progress-fill" class="offline-progress-fill" style="width:0%;"></div>
       </div>
       <div class="btn-row" style="margin-top:2px;">
-        <button class="mini-btn accent" id="download-offline-btn" type="button">Download All Assets</button>
-        <button class="mini-btn" id="clear-offline-btn" type="button">Clear Tiles</button>
+        <button class="mini-btn accent" id="download-offline-btn" type="button">Download 20-Mi Pack</button>
+        <button class="mini-btn hidden" id="cancel-offline-btn" type="button">Cancel</button>
+        <button class="mini-btn" id="clear-offline-btn" type="button">Clear</button>
       </div>
     </div>
 
@@ -2591,27 +2623,47 @@ function renderSettingsTab(body) {
     };
   }
   const dlBtn = body.querySelector('#download-offline-btn');
+  const dlCancelBtn = body.querySelector('#cancel-offline-btn');
   const dlClearBtn = body.querySelector('#clear-offline-btn');
   const dlStatus = body.querySelector('#offline-status');
   const dlBarWrap = body.querySelector('#offline-progress-wrap');
   const dlBarFill = body.querySelector('#offline-progress-fill');
+  let dlController = null;
+
+  const formatOfflineSummary = (st) => {
+    if (!st.supported) return 'Offline caching unavailable in this browser.';
+    if (st.tileCount <= 0 && st.buildingCount <= 0) {
+      return `Downloads app files, roads, 3D buildings & map tiles for a ${OFFLINE_RADIUS_MILES}-mile radius. Outside that zone, assets load live.`;
+    }
+    const me = getPlayerPos();
+    const inRange = st.meta ? isInsideOfflineRange(me[0], me[1], st.meta) : true;
+    const distMi = st.meta ? distanceFromOfflinePackMiles(me[0], me[1], st.meta) : null;
+    const rangeNote = !st.meta
+      ? 'Cached locally.'
+      : inRange
+        ? `In ${st.meta.radiusMiles || OFFLINE_RADIUS_MILES}-mi offline range${distMi !== null ? ` (${distMi.toFixed(1)} mi from center)` : ''}.`
+        : `Outside ${st.meta.radiusMiles || OFFLINE_RADIUS_MILES}-mi range (${distMi?.toFixed(1) || '?'} mi away) — streaming live.`;
+    return `${st.tileCount} tiles + ${st.buildingCount} building blocks saved · ${rangeNote}`;
+  };
+
   if (dlStatus) {
     getOfflineCacheStats().then((st) => {
-      if (!st.supported) {
-        dlStatus.textContent = 'Offline caching unavailable in this browser.';
-        if (dlBtn) dlBtn.disabled = true;
-      } else if (st.tileCount > 0) {
-        dlStatus.textContent = `${st.tileCount} local map tiles + app files cached offline.`;
-      } else {
-        dlStatus.textContent = 'Download app files, roads, 3D buildings & map tiles for lower battery use.';
-      }
+      if (!st.supported && dlBtn) dlBtn.disabled = true;
+      dlStatus.textContent = formatOfflineSummary(st);
     });
+  }
+  if (dlCancelBtn) {
+    dlCancelBtn.onclick = () => {
+      dlController?.abort();
+    };
   }
   if (dlBtn) {
     dlBtn.onclick = async () => {
       dlBtn.disabled = true;
       dlBtn.textContent = 'Downloading…';
+      dlCancelBtn?.classList.remove('hidden');
       dlBarWrap?.classList.remove('hidden');
+      dlController = new AbortController();
       const theme = getMapThemeMeta(s.mapTheme);
       const center = getPlayerPos();
       try {
@@ -2619,31 +2671,48 @@ function renderSettingsTab(body) {
           center,
           themeUrl: theme.url,
           themeSubdomains: theme.subdomains,
-          onExtraFetch: async () => {
-            await Promise.allSettled([
-              loadLocalRoadsNetwork(false),
-              buildings3d?.ensureBuildingsNear(center[0], center[1])
+          themeId: theme.id,
+          radiusMiles: OFFLINE_RADIUS_MILES,
+          signal: dlController.signal,
+          onExtraFetch: async (sig) => {
+            const [, bldCount] = await Promise.all([
+              loadLocalRoadsNetwork(false).catch(() => {}),
+              buildings3d ? buildings3d.prefetchArea(center[0], center[1], sig).catch(() => 0) : Promise.resolve(0)
             ]);
+            return { buildingTiles: bldCount || 0 };
           },
           onProgress: ({ label, pct }) => {
             if (dlStatus) dlStatus.textContent = `${label} (${pct}%)`;
             if (dlBarFill) dlBarFill.style.width = `${pct}%`;
           }
         });
-        if (dlStatus) dlStatus.textContent = `Saved! ${res.tileCount} map tiles + app assets cached offline.`;
-        showToast({ type: 'achievement', icon: '📥', kicker: 'Offline Ready', title: `${res.tileCount} map tiles saved for walks` });
+        if (res.cancelled) {
+          if (dlStatus) dlStatus.textContent = `Download paused (${res.tileCount} tiles saved so far).`;
+        } else {
+          const st = await getOfflineCacheStats();
+          if (dlStatus) dlStatus.textContent = formatOfflineSummary(st);
+          showToast({
+            type: 'achievement',
+            icon: '📥',
+            kicker: `${OFFLINE_RADIUS_MILES}-Mile Offline Pack Ready`,
+            title: `${res.tileCount} tiles + ${res.buildingCount} building blocks saved`
+          });
+        }
       } catch (err) {
         if (dlStatus) dlStatus.textContent = err?.message || 'Could not finish offline download.';
       } finally {
+        dlController = null;
         dlBtn.disabled = false;
-        dlBtn.textContent = 'Download All Assets';
+        dlBtn.textContent = 'Download 20-Mi Pack';
+        dlCancelBtn?.classList.add('hidden');
       }
     };
   }
   if (dlClearBtn) {
     dlClearBtn.onclick = async () => {
+      dlController?.abort();
       await clearOfflineTiles();
-      if (dlStatus) dlStatus.textContent = 'Offline map tile cache cleared.';
+      if (dlStatus) dlStatus.textContent = 'Offline 20-mile cache cleared. Tiles & buildings load live while playing.';
       if (dlBarFill) dlBarFill.style.width = '0%';
       dlBarWrap?.classList.add('hidden');
     };

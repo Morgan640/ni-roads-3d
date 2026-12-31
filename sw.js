@@ -1,5 +1,6 @@
-const CACHE_NAME = 'ni-roads-v16';
+const CACHE_NAME = 'ni-roads-v17';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
+const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
 const STATIC_ASSETS = [
   './',
@@ -47,7 +48,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((k) => k !== CACHE_NAME && k !== TILE_CACHE_NAME)
+          .filter((k) => k !== CACHE_NAME && k !== TILE_CACHE_NAME && k !== BUILDINGS_CACHE_NAME)
           .map((k) => caches.delete(k))
       )
     ).then(() => self.clients.claim())
