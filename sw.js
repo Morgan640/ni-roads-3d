@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v32';
+const CACHE_NAME = 'ni-roads-v33';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
@@ -12,6 +12,12 @@ const STATIC_ASSETS = [
   './js/app.js',
   './js/auth.js',
   './js/supabase.js',
+  './js/map-config.js',
+  './js/basemap.js',
+  './vendor/maplibre/maplibre-gl.css',
+  './vendor/maplibre/maplibre-gl-csp.js',
+  './vendor/maplibre/maplibre-gl-csp-worker.js',
+  './vendor/maplibre/leaflet-maplibre-gl.js',
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',
@@ -32,12 +38,8 @@ const STATIC_ASSETS = [
   './assets/favicon.png'
 ];
 
-const TILE_HOSTS = [
-  'server.arcgisonline.com',
-  'tile.openstreetmap.org',
-  'tile-cyclosm.openstreetmap.fr',
-  'tile.opentopomap.org'
-];
+// OpenFreeMap vector tiles, sprites & fonts (free, no API key)
+const TILE_HOSTS = ['tiles.openfreemap.org'];
 
 function isTileHost(hostname) {
   return TILE_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
@@ -79,7 +81,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for map tiles so downloaded offline packs save battery & data
+  // OpenFreeMap style JSON + TileJSON change when new planet builds ship → network-first (cache = offline fallback)
+  if (isTileHost(url.hostname) && (url.pathname.startsWith('/styles/') || url.pathname === '/planet')) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res && res.ok) {
+            const clone = res.clone();
+            caches.open(TILE_CACHE_NAME).then((c) => c.put(request, clone)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(request).then((c) => c || Response.error()))
+    );
+    return;
+  }
+
+  // Cache-first for versioned vector tiles, sprites & fonts so downloaded offline packs save battery & data
   if (isTileHost(url.hostname)) {
     event.respondWith(
       caches.open(TILE_CACHE_NAME).then((cache) =>

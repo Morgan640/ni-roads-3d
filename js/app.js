@@ -139,40 +139,30 @@ import {
   sbDeleteProfile,
   sbFetchLeaderboard
 } from './supabase.js';
+import { addVectorBasemap } from './basemap.js';
+import { MAP_ATTRIBUTION_HTML, getStyleUrlForTheme } from './map-config.js';
 
-// ── Map Themes (Free, no API key, no watermark) ──────────────────────────────
+// ── Map Themes — OpenFreeMap vector styles (free, no API key). Styles/attribution live in js/map-config.js
 const MAP_THEMES = [
   {
     id: 'atlas',
     label: 'Explorer Day',
-    desc: 'Vibrant sunlit parks, teal water & crisp 3D streets',
-    url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
-    subdomains: '',
-    attr: 'Tiles &copy; Esri &amp; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>'
+    desc: 'Vibrant sunlit parks, teal water & crisp 3D streets (OpenFreeMap Liberty)'
   },
   {
     id: 'dark',
     label: 'Starlight Night',
-    desc: 'Deep indigo streets with glowing highlights',
-    url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-    subdomains: '',
-    attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+    desc: 'Deep midnight streets with glowing highlights (OpenFreeMap Dark)'
   },
   {
     id: 'trails',
     label: 'Emerald Trails',
-    desc: 'Lush footpaths, greenways & bike lanes (CyclOSM)',
-    url: 'https://{s}.tile-cyclosm.openstreetmap.fr/cyclosm/{z}/{x}/{y}.png',
-    subdomains: 'abc',
-    attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &amp; <a href="https://www.cyclosm.org" target="_blank" rel="noopener noreferrer">CyclOSM</a>'
+    desc: 'Bold, clear roads & greenways (OpenFreeMap Bright)'
   },
   {
     id: 'topo',
-    label: 'Highland Topo',
-    desc: 'Rich elevation contours for Slemish & Glens',
-    url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-    subdomains: 'abc',
-    attr: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> &amp; <a href="https://opentopomap.org" target="_blank" rel="noopener noreferrer">OpenTopoMap</a>'
+    label: 'Misty Minimal',
+    desc: 'Soft, clean light map that makes your roads pop (OpenFreeMap Positron)'
   }
 ];
 
@@ -1403,16 +1393,34 @@ function getMapThemeMeta(themeId = state.settings.mapTheme) {
   return MAP_THEMES.find((t) => t.id === themeId) || MAP_THEMES[0];
 }
 
+let basemapHandle = null;
+let basemapToken = 0;
+let basemapFailed = false;
+
 function applyMapTheme(themeId) {
   const theme = getMapThemeMeta(themeId);
-  if (tileLayer && map) {
-    map.removeLayer(tileLayer);
-    tileLayer = null;
+  if (basemapHandle) {
+    basemapHandle.remove();
+    basemapHandle = null;
   }
+  tileLayer = null;
   if (map) {
-    const opts = { maxNativeZoom: 19, maxZoom: 20 };
-    if (theme.subdomains) opts.subdomains = theme.subdomains;
-    tileLayer = L.tileLayer(theme.url, opts).addTo(map);
+    // OpenFreeMap vector tiles via MapLibre GL inside Leaflet. Fails soft: if WebGL/tiles/style are
+    // unavailable (offline), the bundled NI roads overlay, fog and player keep rendering on the stage.
+    const token = ++basemapToken;
+    basemapFailed = false;
+    addVectorBasemap(map, theme.id, (status) => {
+      if (token === basemapToken) basemapFailed = status === 'error';
+    })
+      .then((handle) => {
+        if (token !== basemapToken) {
+          handle?.remove();
+          return;
+        }
+        basemapHandle = handle;
+        tileLayer = handle?.layer || null;
+      })
+      .catch(() => {});
   }
   const stage = $('map-stage');
   if (stage) {
@@ -1420,10 +1428,15 @@ function applyMapTheme(themeId) {
     stage.classList.add(`map-theme-${theme.id}`);
   }
   const attrEl = $('map-attribution');
-  if (attrEl) attrEl.innerHTML = theme.attr;
+  if (attrEl) attrEl.innerHTML = MAP_ATTRIBUTION_HTML;
   if (fog) fog.setTheme(theme.id);
   if (buildings3d) buildings3d.setAtmosphere({ theme: theme.id });
 }
+
+// Retry the basemap automatically when the connection returns after a failed/offline start.
+window.addEventListener('online', () => {
+  if (map && basemapFailed) applyMapTheme(state.settings.mapTheme);
+});
 
 function bearingToCardinal(deg) {
   const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -4600,8 +4613,7 @@ function renderSettingsTab(body) {
       try {
         const res = await downloadFullGameOffline({
           center,
-          themeUrl: theme.url,
-          themeSubdomains: theme.subdomains,
+          styleUrl: getStyleUrlForTheme(theme.id),
           themeId: theme.id,
           signal: dlController.signal,
           onFetchAllRoads: async (onStep, sig) => {
@@ -4675,8 +4687,7 @@ function renderSettingsTab(body) {
       try {
         const res = await downloadOfflinePack({
           center,
-          themeUrl: theme.url,
-          themeSubdomains: theme.subdomains,
+          styleUrl: getStyleUrlForTheme(theme.id),
           themeId: theme.id,
           radiusMiles: OFFLINE_RADIUS_MILES,
           signal: dlController.signal,

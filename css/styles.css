@@ -272,13 +272,13 @@ body.eco-mode .leaflet-pane.leaflet-overlay-pane canvas {
   filter: invert(86%) hue-rotate(196deg) brightness(1.08) contrast(0.95) saturate(1.48);
 }
 #map-stage.map-theme-dark .leaflet-tile-pane {
-  filter: invert(86%) hue-rotate(196deg) brightness(1.08) contrast(0.96) saturate(1.52);
+  filter: saturate(1.18) contrast(1.06) brightness(1.04);
 }
 #map-stage.map-theme-trails .leaflet-tile-pane {
-  filter: saturate(1.52) contrast(1.10) brightness(1.02);
+  filter: saturate(1.32) contrast(1.06) brightness(1.02);
 }
 #map-stage.map-theme-topo .leaflet-tile-pane {
-  filter: saturate(1.48) contrast(1.10) brightness(1.01);
+  filter: saturate(1.12) contrast(1.04) brightness(1.00);
 }
 
 /* Subtle live atmospheric color wash matching weather & time of day */

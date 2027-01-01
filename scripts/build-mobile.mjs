@@ -21,7 +21,8 @@ const FILES = [
 const DIRS = [
   'assets',
   'css',
-  'js'
+  'js',
+  'vendor'
 ];
 
 function copyRecursive(src, dest) {
