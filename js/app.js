@@ -53,7 +53,8 @@ import {
   findPet,
   buildPetContext,
   getUnlockedPetIds,
-  renderPetSvg
+  renderPetSvg,
+  renderPetFoodBowlSvg
 } from './data/pets.js';
 import {
   loadCachedRoads,
@@ -1030,6 +1031,69 @@ function setCameraYaw(deg, instant = false) {
   if (degEl) degEl.textContent = `${String(Math.round(normalizedHeading) % 360).padStart(3, '0')}°`;
 }
 
+let petBehaviorState = 'idle'; // 'idle' | 'sit' | 'eat' | 'scratch' | 'zoomies' | 'walk'
+let petBehaviorTimer = null;
+
+function applyPetBehaviorClasses() {
+  const petSlot = $('screen-pet-companion');
+  if (!petSlot) return;
+  petSlot.classList.remove('pet-state-idle', 'pet-state-sit', 'pet-state-eat', 'pet-state-scratch', 'pet-state-zoomies', 'walking');
+  if (petBehaviorState === 'zoomies') {
+    petSlot.classList.add('pet-state-zoomies');
+  } else if (isPlayerMoving) {
+    petSlot.classList.add('walking');
+  } else {
+    petSlot.classList.add(`pet-state-${petBehaviorState || 'idle'}`);
+  }
+}
+
+function setPetBehavior(nextState) {
+  petBehaviorState = nextState;
+  applyPetBehaviorClasses();
+}
+
+function scheduleNextPetBehavior() {
+  clearTimeout(petBehaviorTimer);
+  petBehaviorTimer = null;
+  if (!state.equippedPet || document.hidden) return;
+
+  if (isPlayerMoving) {
+    // While walking, periodically do a playful zoomies loop around the character every 16–24s!
+    const delayMs = 16000 + Math.random() * 8000;
+    petBehaviorTimer = setTimeout(() => {
+      if (!state.equippedPet || document.hidden) return;
+      setPetBehavior('zoomies');
+      petBehaviorTimer = setTimeout(() => {
+        setPetBehavior(isPlayerMoving ? 'walk' : 'idle');
+        scheduleNextPetBehavior();
+      }, 3450);
+    }, delayMs);
+    return;
+  }
+
+  // When standing still, randomly cycle between sitting, eating from food bowl, scratching, zoomies, and idle!
+  const delayMs = 5200 + Math.random() * 3400;
+  petBehaviorTimer = setTimeout(() => {
+    if (!state.equippedPet || document.hidden) return;
+    if (isPlayerMoving) {
+      setPetBehavior('walk');
+      scheduleNextPetBehavior();
+      return;
+    }
+    const pool = ['sit', 'eat', 'scratch', 'zoomies', 'idle'].filter((x) => x !== petBehaviorState);
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    setPetBehavior(pick);
+    if (pick === 'zoomies') {
+      petBehaviorTimer = setTimeout(() => {
+        setPetBehavior(isPlayerMoving ? 'walk' : 'idle');
+        scheduleNextPetBehavior();
+      }, 3450);
+    } else {
+      scheduleNextPetBehavior();
+    }
+  }, delayMs);
+}
+
 function syncScreenPlayerRig() {
   const rig = $('player-screen-rig');
   const avatarSlot = $('screen-player-avatar');
@@ -1067,7 +1131,7 @@ function syncScreenPlayerRig() {
 
   if (avatarSlot) {
     const ch = state.character || DEFAULT_CHARACTER;
-    const sig = `${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}`;
+    const sig = `${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}|${ch.gender || 'male'}`;
     if (sig !== lastScreenAvatarSig) {
       lastScreenAvatarSig = sig;
       avatarSlot.innerHTML = renderExplorerSvg(ch, { size: 120, showShadow: false, view: 'back' });
@@ -1082,12 +1146,26 @@ function syncScreenPlayerRig() {
       petSlot.classList.remove('hidden');
       if (pet.id !== lastScreenPetSig) {
         lastScreenPetSig = pet.id;
-        petSlot.innerHTML = renderPetSvg(pet.id, { size: 58, showShadow: true });
+        petSlot.innerHTML = `
+          <div class="pet-food-bowl">${renderPetFoodBowlSvg(30)}</div>
+          ${renderPetSvg(pet.id, { size: 64, showShadow: true, view: 'back' })}
+        `;
       }
-      petSlot.classList.toggle('walking', isPlayerMoving);
+      if (isPlayerMoving && petBehaviorState !== 'zoomies' && petBehaviorState !== 'walk') {
+        petBehaviorState = 'walk';
+        scheduleNextPetBehavior();
+      } else if (!isPlayerMoving && petBehaviorState === 'walk') {
+        petBehaviorState = 'idle';
+        scheduleNextPetBehavior();
+      } else if (!petBehaviorTimer) {
+        scheduleNextPetBehavior();
+      }
+      applyPetBehaviorClasses();
     } else {
       petSlot.classList.add('hidden');
       lastScreenPetSig = '';
+      clearTimeout(petBehaviorTimer);
+      petBehaviorTimer = null;
     }
   }
 }
@@ -1772,7 +1850,7 @@ function buildCharacterIcon(headingDeg, walking, view = 'back') {
   const svg = renderExplorerSvg(state.character, { size: 56, showShadow: true, view });
   const pet = state.equippedPet ? findPet(state.equippedPet) : null;
   const petHtml = pet
-    ? `<div class="marker-pet-companion ${walking ? 'walking' : ''}">${renderPetSvg(pet.id, { size: 30, showShadow: false })}</div>`
+    ? `<div class="marker-pet-companion ${walking ? 'walking' : ''}">${renderPetSvg(pet.id, { size: 32, showShadow: false, view })}</div>`
     : '';
   const html = `
     <div class="player-marker-wrap">
@@ -1848,7 +1926,7 @@ function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters =
   const view = map && map.getZoom() >= 14.2 ? 'back' : 'front';
   const ch = state.character || DEFAULT_CHARACTER;
   const headingBucket = Math.round(headingDeg / 4) * 4;
-  const sig = `${view}|${headingBucket}|${walking ? 1 : 0}|${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}|${state.equippedPet || ''}`;
+  const sig = `${view}|${headingBucket}|${walking ? 1 : 0}|${ch.hat}|${ch.shirt}|${ch.shoes}|${ch.skin}|${ch.hair}|${ch.gender || 'male'}|${state.equippedPet || ''}`;
 
   if (!playerMarker) {
     lastMarkerSig = sig;
@@ -2998,7 +3076,7 @@ function renderShopTab(body) {
       state.character = sanitizeCharacter({ ...state.character, [slot]: gearId });
       saveState(state);
       refreshPlayerCharacterVisuals();
-      soundEngine.playTick();
+      soundEngine.playDimToggle(false);
       renderShopTab(body);
     };
   });
@@ -3013,6 +3091,11 @@ function renderStyleTab(body) {
 
   const slotBody = activeStyleSlot === 'look'
     ? `
+      <div class="section-heading">Character Style</div>
+      <div class="gender-toggle-row">
+        <button class="gender-btn ${state.character.gender !== 'female' ? 'active' : ''}" data-gender="male" type="button">♂ Male</button>
+        <button class="gender-btn ${state.character.gender === 'female' ? 'active' : ''}" data-gender="female" type="button">♀ Female</button>
+      </div>
       <div class="section-heading">Skin Tone</div>
       <div class="tone-row">
         ${SKIN_TONES.map((t) => `<button class="tone-dot ${state.character.skin === t.id ? 'active' : ''}" data-skin="${escapeHtml(t.id)}" style="background:${escapeHtml(t.hex)}" title="${escapeHtml(t.label)}" aria-label="Skin tone ${escapeHtml(t.label)}" type="button"></button>`).join('')}
@@ -3091,6 +3174,17 @@ function renderStyleTab(body) {
       refreshPlayerCharacterVisuals();
       soundEngine.unlock();
       soundEngine.playLandmarkDiscovered();
+      renderStyleTab(body);
+    };
+  });
+
+  body.querySelectorAll('[data-gender]').forEach((btn) => {
+    btn.onclick = () => {
+      state.character.gender = btn.dataset.gender === 'female' ? 'female' : 'male';
+      markSettingsModified();
+      saveState(state);
+      refreshPlayerCharacterVisuals();
+      soundEngine.playDimToggle(false);
       renderStyleTab(body);
     };
   });
@@ -4151,7 +4245,7 @@ function equipTravelPet(petId) {
     state.equippedPet = null;
     saveState(state);
     refreshPlayerCharacterVisuals();
-    soundEngine.playTick();
+    soundEngine.playDimToggle(false);
     renderProfileModal();
     return;
   }
