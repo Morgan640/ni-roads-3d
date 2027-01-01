@@ -20,6 +20,12 @@ const APP_SHELL_FILES = [
   './js/app.js',
   './js/auth.js',
   './js/supabase.js',
+  './js/map-config.js',
+  './js/basemap.js',
+  './vendor/maplibre/maplibre-gl.css',
+  './vendor/maplibre/maplibre-gl-csp.js',
+  './vendor/maplibre/maplibre-gl-csp-worker.js',
+  './vendor/maplibre/leaflet-maplibre-gl.js',
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',
@@ -87,26 +93,74 @@ function expandTileUrl(template, subdomains, z, x, y) {
   return url;
 }
 
+/** OpenFreeMap vector tiles only exist up to z14 (MapLibre over-zooms beyond that). */
+const VECTOR_MAX_ZOOM = 14;
+
+/**
+ * Resolve everything MapLibre needs to draw an OpenFreeMap style with no network:
+ *  - the style JSON + TileJSON (to get the current versioned .pbf tile URL template)
+ *  - sprite sheets (@1x/@2x) and the glyph (font) ranges the style uses
+ * Returns { template, extraUrls } or null when offline / unreachable (never throws).
+ */
+export async function resolveOpenFreeMapPack(styleUrl, signal = null) {
+  if (!styleUrl) return null;
+  try {
+    const style = await (await fetch(styleUrl, { mode: 'cors', signal })).json();
+    const extra = new Set([styleUrl]);
+    let template = null;
+    for (const src of Object.values(style.sources || {})) {
+      if (src?.type !== 'vector') continue;
+      if (Array.isArray(src.tiles) && src.tiles[0]) {
+        template = src.tiles[0];
+      } else if (src.url) {
+        extra.add(src.url);
+        const tj = await (await fetch(src.url, { mode: 'cors', signal })).json();
+        template = Array.isArray(tj.tiles) ? tj.tiles[0] : null;
+      }
+      if (template) break;
+    }
+    if (!template) return null;
+
+    if (style.sprite) {
+      for (const suffix of ['', '@2x']) {
+        extra.add(`${style.sprite}${suffix}.json`);
+        extra.add(`${style.sprite}${suffix}.png`);
+      }
+    }
+    if (style.glyphs) {
+      const stacks = new Set();
+      for (const layer of style.layers || []) {
+        const tf = layer?.layout?.['text-font'];
+        if (Array.isArray(tf) && tf.every((x) => typeof x === 'string')) stacks.add(tf.join(','));
+      }
+      // Latin, Latin Extended (Irish fadas) and general punctuation (’ “ ” –)
+      for (const stack of stacks) {
+        for (const range of ['0-255', '256-511', '8192-8447']) {
+          extra.add(style.glyphs.replace('{fontstack}', stack).replace('{range}', range));
+        }
+      }
+    }
+    return { template, extraUrls: Array.from(extra) };
+  } catch (_) {
+    return null;
+  }
+}
+
 /**
  * Build a circular 20-mile tile list around (lat, lng):
- * - z10..z13 cover the ENTIRE 20-mile (32.2 km) circle
- * - z14 covers inner 8 miles
- * - z15 covers inner 3 miles
- * - z16 covers inner 1.2 miles
- * - z17 covers inner 0.5 miles street view
+ * - z10..z14 (max vector zoom) cover the ENTIRE 20-mile (32.2 km) circle
  */
 export function buildTileUrlsAround(lat, lng, themeUrl, subdomains = '', radiusMiles = OFFLINE_RADIUS_MILES) {
   const urls = [];
   const fullKm = Math.max(1, radiusMiles) * 1.609344;
+  // Vector tiles top out at z14, and MapLibre over-zooms them — so z14 must cover the FULL radius
+  // for street-level detail to work offline everywhere inside the 20-mile circle.
   const plan = [
     { z: 10, km: fullKm },
     { z: 11, km: fullKm },
     { z: 12, km: fullKm },
     { z: 13, km: fullKm },
-    { z: 14, km: Math.min(fullKm, 8 * 1.609344) },
-    { z: 15, km: Math.min(fullKm, 3 * 1.609344) },
-    { z: 16, km: Math.min(fullKm, 1.2 * 1.609344) },
-    { z: 17, km: Math.min(fullKm, 0.5 * 1.609344) }
+    { z: VECTOR_MAX_ZOOM, km: fullKm }
   ];
 
   const center = [lat, lng];
@@ -205,8 +259,7 @@ export async function clearOfflineTiles() {
  */
 export async function downloadOfflinePack({
   center,
-  themeUrl,
-  themeSubdomains = '',
+  styleUrl,
   themeId = 'atlas',
   radiusMiles = OFFLINE_RADIUS_MILES,
   signal = null,
@@ -217,7 +270,10 @@ export async function downloadOfflinePack({
     throw new Error('Offline storage is not supported in this browser.');
   }
 
-  const tileUrls = buildTileUrlsAround(center[0], center[1], themeUrl, themeSubdomains, radiusMiles);
+  const pack = await resolveOpenFreeMapPack(styleUrl, signal);
+  const tileUrls = pack
+    ? Array.from(new Set([...pack.extraUrls, ...buildTileUrlsAround(center[0], center[1], pack.template, '', radiusMiles)]))
+    : [];
   const total = APP_SHELL_FILES.length + tileUrls.length + (onExtraFetch ? 4 : 0);
   let done = 0;
   let failed = 0;
@@ -360,8 +416,7 @@ export function buildNorthernIrelandTileUrls(themeUrl, subdomains = '') {
  */
 export async function downloadFullGameOffline({
   center,
-  themeUrl,
-  themeSubdomains = '',
+  styleUrl,
   themeId = 'atlas',
   signal = null,
   onFetchAllRoads = null,
@@ -399,9 +454,16 @@ export async function downloadFullGameOffline({
     return { total: 2, done: 2, failed: 0, cancelled: false, tileCount: 0, buildingCount: 0, countiesCached, roadCount, meta };
   }
 
-  const niOverviewTiles = buildNorthernIrelandTileUrls(themeUrl, themeSubdomains);
-  const localTiles = buildTileUrlsAround(center[0], center[1], themeUrl, themeSubdomains, OFFLINE_RADIUS_MILES);
-  const tileUrls = Array.from(new Set([...niOverviewTiles, ...localTiles]));
+  // Resolve OpenFreeMap style → versioned vector tile URL template (+ sprites & fonts). If the
+  // network is unreachable the pack simply skips map tiles; bundled NI roads still work offline.
+  const pack = await resolveOpenFreeMapPack(styleUrl, signal);
+  const tileUrls = pack
+    ? Array.from(new Set([
+        ...pack.extraUrls,
+        ...buildNorthernIrelandTileUrls(pack.template, ''),
+        ...buildTileUrlsAround(center[0], center[1], pack.template, '', OFFLINE_RADIUS_MILES)
+      ]))
+    : [];
 
   const roadsWeight = onFetchAllRoads ? 24 : 0;
   const bldWeight = onFetchBuildings ? 6 : 0;
