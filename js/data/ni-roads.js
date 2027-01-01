@@ -615,6 +615,414 @@ export const LOCAL_LANDMARKS = [
     lng: -6.33099,
     xp: 160,
     fact: 'Gateway village connecting Mid-Antrim north toward Ballymoney and the Causeway Coast.'
+  },
+
+  // ── COUNTY ANTRIM (Belfast, Causeway Coast & East Antrim) ──────────────────
+  {
+    id: 'giants-causeway',
+    name: "Giant's Causeway",
+    area: 'County Antrim',
+    lat: 55.24081,
+    lng: -6.51156,
+    xp: 350,
+    fact: 'UNESCO World Heritage site of 40,000 interlocking basalt columns on the North Antrim coast.'
+  },
+  {
+    id: 'carrick-a-rede',
+    name: 'Carrick-a-Rede Rope Bridge',
+    area: 'County Antrim',
+    lat: 55.23953,
+    lng: -6.33245,
+    xp: 300,
+    fact: 'Famous rope bridge suspended 30 metres above the Atlantic near Ballintoy.'
+  },
+  {
+    id: 'dunluce-castle',
+    name: 'Dunluce Castle',
+    area: 'County Antrim',
+    lat: 55.21107,
+    lng: -6.57941,
+    xp: 280,
+    fact: 'Dramatic medieval clifftop castle ruins overlooking the North Coast.'
+  },
+  {
+    id: 'bushmills-distillery',
+    name: 'Old Bushmills Distillery',
+    area: 'County Antrim',
+    lat: 55.20201,
+    lng: -6.51936,
+    xp: 220,
+    fact: 'Licensed in 1608, the oldest licensed whiskey distillery in the world.'
+  },
+  {
+    id: 'portrush-harbour',
+    name: 'Portrush Harbour',
+    area: 'County Antrim',
+    lat: 55.20726,
+    lng: -6.65624,
+    xp: 220,
+    fact: 'Bustling coastal resort harbour famous for golden beaches and Royal Portrush Golf Club.'
+  },
+  {
+    id: 'glenariff-forest',
+    name: 'Glenariff Forest Park',
+    area: 'County Antrim',
+    lat: 55.01327,
+    lng: -6.11035,
+    xp: 260,
+    fact: 'Known as the Queen of the Glens, famed for its cascading waterfall boardwalk trails.'
+  },
+  {
+    id: 'carrickfergus-castle',
+    name: 'Carrickfergus Castle',
+    area: 'County Antrim',
+    lat: 54.71357,
+    lng: -5.80653,
+    xp: 280,
+    fact: 'Norman castle built in 1177 standing guard over Belfast Lough.'
+  },
+  {
+    id: 'belfast-city-hall',
+    name: 'Belfast City Hall',
+    area: 'County Antrim',
+    lat: 54.59648,
+    lng: -5.93012,
+    xp: 320,
+    fact: 'Grand Edwardian civic landmark in Donegall Square at the heart of Belfast.'
+  },
+  {
+    id: 'titanic-belfast',
+    name: 'Titanic Belfast',
+    area: 'County Antrim',
+    lat: 54.60809,
+    lng: -5.90989,
+    xp: 340,
+    fact: 'Iconic aluminium-clad museum on the slipways where RMS Titanic was built.'
+  },
+  {
+    id: 'shop-st-georges-market',
+    name: "St George's Market",
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.59555,
+    lng: -5.92282,
+    xp: 180,
+    fact: 'Victorian covered market in Belfast famed for local food, crafts and live music.'
+  },
+  {
+    id: 'shop-victoria-square',
+    name: 'Victoria Square Belfast',
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.59826,
+    lng: -5.92556,
+    xp: 180,
+    fact: 'Belfast’s flagship shopping dome with panoramic 360° city views.'
+  },
+
+  // ── COUNTY LONDONDERRY ─────────────────────────────────────────────────────
+  {
+    id: 'derry-guildhall-walls',
+    name: 'Derry Guildhall & City Walls',
+    area: 'County Londonderry',
+    lat: 54.99742,
+    lng: -7.31932,
+    xp: 340,
+    fact: 'The only completely intact 17th-century walled city in Ireland, beside the red-sandstone Guildhall.'
+  },
+  {
+    id: 'derry-peace-bridge',
+    name: 'Peace Bridge (River Foyle)',
+    area: 'County Londonderry',
+    lat: 54.99672,
+    lng: -7.31458,
+    xp: 260,
+    fact: 'S-curved pedestrian bridge linking the Cityside and Waterside across the River Foyle.'
+  },
+  {
+    id: 'shop-foyleside',
+    name: 'Foyleside Shopping Centre',
+    area: 'County Londonderry',
+    kind: 'shop',
+    lat: 54.99422,
+    lng: -7.31892,
+    xp: 170,
+    fact: 'Major riverside shopping hub in the heart of Derry~Londonderry.'
+  },
+  {
+    id: 'mussenden-temple',
+    name: 'Mussenden Temple & Downhill',
+    area: 'County Londonderry',
+    lat: 55.16714,
+    lng: -6.81267,
+    xp: 320,
+    fact: '18th-century rotunda perched dramatically on a 36-metre cliff above Downhill Strand.'
+  },
+  {
+    id: 'coleraine-town-hall',
+    name: 'Coleraine Town Hall (The Diamond)',
+    area: 'County Londonderry',
+    lat: 55.13224,
+    lng: -6.66813,
+    xp: 210,
+    fact: 'Historic civic centrepiece on the Diamond beside the River Bann.'
+  },
+  {
+    id: 'portstewart-strand',
+    name: 'Portstewart Strand',
+    area: 'County Londonderry',
+    lat: 55.16650,
+    lng: -6.74295,
+    xp: 240,
+    fact: 'Two-mile golden sand beach and coastal dunes managed by the National Trust.'
+  },
+  {
+    id: 'roe-valley-park',
+    name: 'Roe Valley Country Park',
+    area: 'County Londonderry',
+    lat: 55.02585,
+    lng: -6.93550,
+    xp: 220,
+    fact: 'Wooded riverside gorge near Limavady with historic linen-weaving heritage.'
+  },
+  {
+    id: 'magherafelt-diamond',
+    name: 'Magherafelt Market Square',
+    area: 'County Londonderry',
+    lat: 54.75560,
+    lng: -6.60790,
+    xp: 180,
+    fact: 'Historic South Derry market town square surrounded by independent shops.'
+  },
+
+  // ── COUNTY DOWN ────────────────────────────────────────────────────────────
+  {
+    id: 'scrabo-tower',
+    name: 'Scrabo Tower',
+    area: 'County Down',
+    lat: 54.57904,
+    lng: -5.71458,
+    xp: 290,
+    fact: '19th-century sandstone tower overlooking Newtownards and Strangford Lough.'
+  },
+  {
+    id: 'mount-stewart',
+    name: 'Mount Stewart House & Gardens',
+    area: 'County Down',
+    lat: 54.55292,
+    lng: -5.60615,
+    xp: 280,
+    fact: 'World-renowned subtropical gardens on the eastern shore of Strangford Lough.'
+  },
+  {
+    id: 'bangor-marina',
+    name: 'Bangor Marina & Seafront',
+    area: 'County Down',
+    lat: 54.66489,
+    lng: -5.66936,
+    xp: 220,
+    fact: 'Northern Ireland’s largest marina and vibrant North Down coastal promenade.'
+  },
+  {
+    id: 'shop-bloomfield-bangor',
+    name: 'Bloomfield Shopping Centre',
+    area: 'County Down',
+    kind: 'shop',
+    lat: 54.64266,
+    lng: -5.65792,
+    xp: 150,
+    fact: 'Popular North Down shopping centre on South Circular Road, Bangor.'
+  },
+  {
+    id: 'newcastle-slieve-donard',
+    name: 'Newcastle Promenade & Mourne Gate',
+    area: 'County Down',
+    lat: 54.21210,
+    lng: -5.88912,
+    xp: 330,
+    fact: 'Where the Mountains of Mourne sweep down to the sea — trailhead for Slieve Donard.'
+  },
+  {
+    id: 'down-cathedral',
+    name: 'Down Cathedral (Downpatrick)',
+    area: 'County Down',
+    lat: 54.32702,
+    lng: -5.71912,
+    xp: 260,
+    fact: 'Historic hilltop cathedral beside the traditional burial stone of St Patrick.'
+  },
+  {
+    id: 'hillsborough-castle',
+    name: 'Hillsborough Castle & Gardens',
+    area: 'County Down',
+    lat: 54.46142,
+    lng: -6.08465,
+    xp: 270,
+    fact: 'Late-Georgian royal residence set within 100 acres of ornamental gardens.'
+  },
+  {
+    id: 'shop-buttercrane-newry',
+    name: 'Buttercrane Centre Newry',
+    area: 'County Down',
+    kind: 'shop',
+    lat: 54.17266,
+    lng: -6.33722,
+    xp: 170,
+    fact: 'Waterfront shopping centre along the historic Newry Canal.'
+  },
+
+  // ── COUNTY ARMAGH ──────────────────────────────────────────────────────────
+  {
+    id: 'armagh-cathedral',
+    name: "St Patrick's Cathedral (Armagh)",
+    area: 'County Armagh',
+    lat: 54.35165,
+    lng: -6.65620,
+    xp: 300,
+    fact: 'Twin-spired Gothic cathedral crowning Armagh, the ecclesiastical capital of Ireland.'
+  },
+  {
+    id: 'armagh-planetarium',
+    name: 'Armagh Observatory & Planetarium',
+    area: 'County Armagh',
+    lat: 54.35325,
+    lng: -6.64972,
+    xp: 270,
+    fact: 'Astronomical observatory founded in 1790 set inside a leafy astropark.'
+  },
+  {
+    id: 'navan-fort',
+    name: 'Navan Fort (Emain Macha)',
+    area: 'County Armagh',
+    lat: 54.34532,
+    lng: -6.71855,
+    xp: 280,
+    fact: 'Ancient ceremonial royal capital of Ulster dating back over 2,000 years.'
+  },
+  {
+    id: 'shop-rushmere-craigavon',
+    name: 'Rushmere Shopping Centre',
+    area: 'County Armagh',
+    kind: 'shop',
+    lat: 54.44862,
+    lng: -6.38942,
+    xp: 160,
+    fact: 'Central County Armagh shopping hub beside Craigavon Lakes.'
+  },
+  {
+    id: 'slieve-gullion',
+    name: 'Slieve Gullion Forest Park',
+    area: 'County Armagh',
+    lat: 54.11572,
+    lng: -6.45812,
+    xp: 290,
+    fact: 'Ring of Gullion volcanic mountain park with scenic forest drive and Giant’s Lair trail.'
+  },
+
+  // ── COUNTY TYRONE ──────────────────────────────────────────────────────────
+  {
+    id: 'ulster-american-folk-park',
+    name: 'Ulster American Folk Park',
+    area: 'County Tyrone',
+    lat: 54.65425,
+    lng: -7.32665,
+    xp: 300,
+    fact: 'Open-air heritage museum near Omagh telling the story of Ulster emigration.'
+  },
+  {
+    id: 'omagh-strule-arts',
+    name: 'Omagh Town Centre & Strule Arts',
+    area: 'County Tyrone',
+    lat: 54.59990,
+    lng: -7.30095,
+    xp: 210,
+    fact: 'County town of Tyrone sitting where the Drumragh and Camowen rivers meet.'
+  },
+  {
+    id: 'beaghmore-stones',
+    name: 'Beaghmore Stone Circles',
+    area: 'County Tyrone',
+    lat: 54.70244,
+    lng: -6.93555,
+    xp: 290,
+    fact: 'Bronze Age complex of seven stone circles and cairns on the edge of the Sperrins.'
+  },
+  {
+    id: 'hill-of-the-oneill',
+    name: "Hill of The O'Neill (Dungannon)",
+    area: 'County Tyrone',
+    lat: 54.50712,
+    lng: -6.76822,
+    xp: 240,
+    fact: 'Historic hilltop stronghold of the O’Neill dynasty overlooking seven Ulster counties.'
+  },
+  {
+    id: 'shop-linen-green',
+    name: 'The Linen Green (Moygashel)',
+    area: 'County Tyrone',
+    kind: 'shop',
+    lat: 54.48766,
+    lng: -6.74785,
+    xp: 160,
+    fact: 'Designer outlet village housed in a restored historic linen mill near Dungannon.'
+  },
+
+  // ── COUNTY FERMANAGH ───────────────────────────────────────────────────────
+  {
+    id: 'enniskillen-castle',
+    name: 'Enniskillen Castle',
+    area: 'County Fermanagh',
+    lat: 54.34556,
+    lng: -7.64438,
+    xp: 310,
+    fact: '15th-century Maguire fortress guarding the island town of Enniskillen on Lough Erne.'
+  },
+  {
+    id: 'shop-erneside',
+    name: 'Erneside Shopping Centre',
+    area: 'County Fermanagh',
+    kind: 'shop',
+    lat: 54.34222,
+    lng: -7.63820,
+    xp: 160,
+    fact: 'Waterside shopping hub along the River Erne in Enniskillen.'
+  },
+  {
+    id: 'marble-arch-caves',
+    name: 'Marble Arch Caves Geopark',
+    area: 'County Fermanagh',
+    lat: 54.25842,
+    lng: -7.81302,
+    xp: 330,
+    fact: 'UNESCO Global Geopark limestone cave network with underground river passages.'
+  },
+  {
+    id: 'cuilcagh-boardwalk',
+    name: 'Cuilcagh Legnabrocky Trail',
+    area: 'County Fermanagh',
+    lat: 54.24142,
+    lng: -7.81228,
+    xp: 350,
+    fact: 'Famous wooden boardwalk known as the Stairway to Heaven climbing Cuilcagh Mountain.'
+  },
+  {
+    id: 'florence-court',
+    name: 'Florence Court Estate',
+    area: 'County Fermanagh',
+    lat: 54.25910,
+    lng: -7.72765,
+    xp: 260,
+    fact: '18th-century Georgian mansion and woodland park beneath Benaughlin Mountain.'
+  },
+  {
+    id: 'belleek-pottery',
+    name: 'Belleek Pottery',
+    area: 'County Fermanagh',
+    kind: 'shop',
+    lat: 54.48090,
+    lng: -8.09135,
+    xp: 250,
+    fact: 'World-famous fine parian china pottery crafted beside the River Erne since 1857.'
   }
 ];
 
@@ -638,6 +1046,41 @@ export const ACHIEVEMENTS = [
   { id: 'roads-750', title: 'Antrim Master Mapper', desc: 'Complete 750 roads.', target: 750, metric: 'roads', xp: 4800 },
   { id: 'roads-1000', title: 'Antrim Thousand', desc: 'Complete 1,000 real County Antrim roads!', target: 1000, metric: 'roads', xp: 6000 },
   { id: 'roads-1250', title: 'Almost Every Lane', desc: 'Complete 1,250 real streets.', target: 1250, metric: 'roads', xp: 8000 },
+  { id: 'roads-2000', title: 'Two Thousand Streets', desc: 'Complete 2,000 roads across Northern Ireland.', target: 2000, metric: 'roads', xp: 11000 },
+  { id: 'roads-3500', title: 'Province Pathmaker', desc: 'Complete 3,500 roads across Northern Ireland.', target: 3500, metric: 'roads', xp: 16000 },
+  { id: 'roads-5000', title: 'Five Thousand Club', desc: 'Complete 5,000 real NI roads & cul-de-sacs!', target: 5000, metric: 'roads', xp: 22000 },
+  { id: 'roads-10000', title: 'Ten Thousand Legend', desc: 'Complete 10,000 roads across Northern Ireland!', target: 10000, metric: 'roads', xp: 40000 },
+  { id: 'roads-20000', title: 'Ulster Grand Cartographer', desc: 'Complete 20,000 roads across Northern Ireland!', target: 20000, metric: 'roads', xp: 75000 },
+  { id: 'roads-30000', title: 'Northern Ireland Completionist', desc: 'Complete 30,000 roads across all six counties!', target: 30000, metric: 'roads', xp: 125000 },
+
+  // Six Counties Mastery (27)
+  { id: 'county-antrim-25', title: 'Antrim Adventurer', desc: 'Complete 25 roads in County Antrim.', target: 25, metric: 'county:County Antrim', xp: 350 },
+  { id: 'county-antrim-250', title: 'Antrim Trailblazer', desc: 'Complete 250 roads in County Antrim.', target: 250, metric: 'county:County Antrim', xp: 2200 },
+  { id: 'county-antrim-1000', title: 'Antrim Sovereign', desc: 'Complete 1,000 roads in County Antrim.', target: 1000, metric: 'county:County Antrim', xp: 7500 },
+  { id: 'county-londonderry-1', title: 'Hello Londonderry', desc: 'Complete your first road in County Londonderry.', target: 1, metric: 'county:County Londonderry', xp: 150 },
+  { id: 'county-londonderry-25', title: 'Foyle & Bann Walker', desc: 'Complete 25 roads in County Londonderry.', target: 25, metric: 'county:County Londonderry', xp: 500 },
+  { id: 'county-londonderry-150', title: 'Oak Leaf Explorer', desc: 'Complete 150 roads in County Londonderry.', target: 150, metric: 'county:County Londonderry', xp: 1800 },
+  { id: 'county-londonderry-500', title: 'Londonderry Legend', desc: 'Complete 500 roads in County Londonderry.', target: 500, metric: 'county:County Londonderry', xp: 5000 },
+  { id: 'county-down-1', title: 'Hello County Down', desc: 'Complete your first road in County Down.', target: 1, metric: 'county:County Down', xp: 150 },
+  { id: 'county-down-25', title: 'Mourne & Strangford Walker', desc: 'Complete 25 roads in County Down.', target: 25, metric: 'county:County Down', xp: 500 },
+  { id: 'county-down-150', title: 'Ards & Mourne Explorer', desc: 'Complete 150 roads in County Down.', target: 150, metric: 'county:County Down', xp: 1800 },
+  { id: 'county-down-500', title: 'County Down Legend', desc: 'Complete 500 roads in County Down.', target: 500, metric: 'county:County Down', xp: 5000 },
+  { id: 'county-armagh-1', title: 'Hello Orchard County', desc: 'Complete your first road in County Armagh.', target: 1, metric: 'county:County Armagh', xp: 150 },
+  { id: 'county-armagh-25', title: 'Orchard County Strider', desc: 'Complete 25 roads in County Armagh.', target: 25, metric: 'county:County Armagh', xp: 500 },
+  { id: 'county-armagh-150', title: 'Armagh Heritage Walker', desc: 'Complete 150 roads in County Armagh.', target: 150, metric: 'county:County Armagh', xp: 1800 },
+  { id: 'county-armagh-500', title: 'Armagh Champion', desc: 'Complete 500 roads in County Armagh.', target: 500, metric: 'county:County Armagh', xp: 5000 },
+  { id: 'county-tyrone-1', title: 'Hello County Tyrone', desc: 'Complete your first road in County Tyrone.', target: 1, metric: 'county:County Tyrone', xp: 150 },
+  { id: 'county-tyrone-25', title: 'Sperrins Pathfinder', desc: 'Complete 25 roads in County Tyrone.', target: 25, metric: 'county:County Tyrone', xp: 500 },
+  { id: 'county-tyrone-150', title: 'Red Hand Roamer', desc: 'Complete 150 roads in County Tyrone.', target: 150, metric: 'county:County Tyrone', xp: 1800 },
+  { id: 'county-tyrone-500', title: 'Tyrone Titan', desc: 'Complete 500 roads in County Tyrone.', target: 500, metric: 'county:County Tyrone', xp: 5000 },
+  { id: 'county-fermanagh-1', title: 'Hello Lakelands', desc: 'Complete your first road in County Fermanagh.', target: 1, metric: 'county:County Fermanagh', xp: 150 },
+  { id: 'county-fermanagh-25', title: 'Lough Erne Explorer', desc: 'Complete 25 roads in County Fermanagh.', target: 25, metric: 'county:County Fermanagh', xp: 500 },
+  { id: 'county-fermanagh-150', title: 'Fermanagh Voyager', desc: 'Complete 150 roads in County Fermanagh.', target: 150, metric: 'county:County Fermanagh', xp: 1800 },
+  { id: 'county-fermanagh-500', title: 'Fermanagh Sovereign', desc: 'Complete 500 roads in County Fermanagh.', target: 500, metric: 'county:County Fermanagh', xp: 5000 },
+  { id: 'counties-2', title: 'Cross-County Traveller', desc: 'Complete roads in 2 different Northern Ireland counties.', target: 2, metric: 'counties', xp: 400 },
+  { id: 'counties-3', title: 'Three-County Trekker', desc: 'Complete roads in 3 different Northern Ireland counties.', target: 3, metric: 'counties', xp: 900 },
+  { id: 'counties-4', title: 'Ulster Roamer', desc: 'Complete roads in 4 different Northern Ireland counties.', target: 4, metric: 'counties', xp: 1600 },
+  { id: 'counties-6', title: 'All Six Counties!', desc: 'Complete at least one road in every county of Northern Ireland!', target: 6, metric: 'counties', xp: 4500 },
 
   // Map Percentage Milestones (11)
   { id: 'pct-1', title: 'First Spark', desc: 'Clear 1% of all loaded streets.', target: 1, metric: 'pct', xp: 100 },
@@ -650,7 +1093,7 @@ export const ACHIEVEMENTS = [
   { id: 'halfway', title: 'Halfway There', desc: 'Complete 50% of all loaded streets.', target: 50, metric: 'pct', xp: 2500 },
   { id: 'pct-65', title: 'Fog Banisher', desc: 'Clear 65% of all loaded streets.', target: 65, metric: 'pct', xp: 4000 },
   { id: 'pct-80', title: 'Final Stretch', desc: 'Clear 80% of all loaded streets.', target: 80, metric: 'pct', xp: 6500 },
-  { id: 'all-roads', title: 'Legend of Antrim', desc: 'Travel every single loaded road in the app!', target: 100, metric: 'pct', xp: 10000 },
+  { id: 'all-roads', title: 'Legend of Northern Ireland', desc: 'Travel every single road in Northern Ireland!', target: 100, metric: 'pct', xp: 50000 },
 
   // Town & Area Mastery (28)
   { id: 'ballymena-1', title: 'Hello Ballymena', desc: 'Complete your first street in Ballymena.', target: 1, metric: 'area:Ballymena', xp: 80 },
@@ -680,25 +1123,28 @@ export const ACHIEVEMENTS = [
   { id: 'northantrim-1', title: 'North Antrim Step', desc: 'Complete a road in North Antrim.', target: 1, metric: 'area:North Antrim', xp: 150 },
   { id: 'all-three-areas', title: 'Tri-Town Tour', desc: 'Complete at least one road in Ballymena, Ahoghill & Broughshane.', target: 3, metric: 'priorityAreas', xp: 400 },
   { id: 'areas-5', title: 'Mid-Antrim Wanderer', desc: 'Complete roads in 5 different areas.', target: 5, metric: 'areas', xp: 550 },
-  { id: 'areas-7', title: 'County Antrim Grand Tour', desc: 'Complete roads in 7 different County Antrim areas.', target: 7, metric: 'areas', xp: 900 },
+  { id: 'areas-7', title: 'County Antrim Grand Tour', desc: 'Complete roads in 7 different areas.', target: 7, metric: 'areas', xp: 900 },
 
-  // Road Type Challenges (14)
+  // Road Type Challenges (17)
   { id: 'estates-5', title: 'Cul-de-Sac Curious', desc: 'Complete 5 residential streets.', target: 5, metric: 'residential', xp: 140 },
   { id: 'estates-25', title: 'Estate Sweeper', desc: 'Complete 25 residential housing estate streets.', target: 25, metric: 'residential', xp: 400 },
   { id: 'estates-50', title: 'Estate Completionist', desc: 'Complete 50 residential streets.', target: 50, metric: 'residential', xp: 750 },
   { id: 'estates-100', title: 'Pavement King', desc: 'Complete 100 residential streets.', target: 100, metric: 'residential', xp: 1400 },
   { id: 'estates-200', title: 'Every Avenue', desc: 'Complete 200 residential streets.', target: 200, metric: 'residential', xp: 2400 },
+  { id: 'estates-500', title: 'Cul-de-Sac Conqueror', desc: 'Complete 500 residential estates & cul-de-sacs.', target: 500, metric: 'residential', xp: 5500 },
+  { id: 'estates-1000', title: 'Suburban Sovereign', desc: 'Complete 1,000 residential estates & cul-de-sacs!', target: 1000, metric: 'residential', xp: 12000 },
   { id: 'backroads-3', title: 'Lane Finder', desc: 'Complete 3 unclassified lanes or service roads.', target: 3, metric: 'backroads', xp: 130 },
   { id: 'backroads-15', title: 'Backroad Rebel', desc: 'Complete 15 unclassified lanes & service roads.', target: 15, metric: 'backroads', xp: 350 },
   { id: 'backroads-40', title: 'Hidden Lane Scout', desc: 'Complete 40 lanes or service roads.', target: 40, metric: 'backroads', xp: 700 },
   { id: 'mainroads-3', title: 'High Road Starter', desc: 'Complete 3 primary, secondary or trunk roads.', target: 3, metric: 'mainRoads', xp: 150 },
   { id: 'mainroads-10', title: 'Main Road Monarch', desc: 'Complete 10 primary, secondary or trunk roads.', target: 10, metric: 'mainRoads', xp: 350 },
   { id: 'mainroads-25', title: 'Arterial Boss', desc: 'Complete 25 primary, secondary or trunk roads.', target: 25, metric: 'mainRoads', xp: 750 },
+  { id: 'mainroads-100', title: 'Highway Commander', desc: 'Complete 100 primary, secondary or trunk roads across NI!', target: 100, metric: 'mainRoads', xp: 3200 },
   { id: 'walkways-1', title: 'Footpath First', desc: 'Complete 1 walkway or living street.', target: 1, metric: 'pedestrian', xp: 100 },
   { id: 'walkways-3', title: 'Pedestrian Pioneer', desc: 'Complete 3 walkways or living streets.', target: 3, metric: 'pedestrian', xp: 200 },
   { id: 'walkways-10', title: 'Greenway Guide', desc: 'Complete 10 walkways or living streets.', target: 10, metric: 'pedestrian', xp: 500 },
 
-  // Distance Milestones (12)
+  // Distance Milestones (14)
   { id: 'dist-1', title: 'First Kilometre', desc: 'Walk 1 km exploring local streets.', target: 1, metric: 'distanceKm', xp: 75 },
   { id: 'dist-2', title: 'Two km Cruise', desc: 'Log 2 km on foot.', target: 2, metric: 'distanceKm', xp: 95 },
   { id: 'dist-5', title: 'First 5 km', desc: 'Log 5 km on foot.', target: 5, metric: 'distanceKm', xp: 150 },
@@ -709,16 +1155,20 @@ export const ACHIEVEMENTS = [
   { id: 'dist-42', title: 'Full Marathon', desc: 'Log 42 km total — marathon legend!', target: 42, metric: 'distanceKm', xp: 750 },
   { id: 'dist-65', title: 'To Giant’s Causeway', desc: 'Log 65 km — Ballymena to the Causeway!', target: 65, metric: 'distanceKm', xp: 950 },
   { id: 'dist-100', title: '100 km Explorer', desc: 'Log 100 km exploring.', target: 100, metric: 'distanceKm', xp: 1200 },
-  { id: 'dist-250', title: '250 km Roadtrip', desc: 'Log 250 km across County Antrim!', target: 250, metric: 'distanceKm', xp: 2000 },
+  { id: 'dist-250', title: '250 km Roadtrip', desc: 'Log 250 km across Northern Ireland!', target: 250, metric: 'distanceKm', xp: 2000 },
   { id: 'dist-500', title: '500 km Odyssey', desc: 'Log 500 km exploring Northern Ireland!', target: 500, metric: 'distanceKm', xp: 4000 },
+  { id: 'dist-1000', title: '1,000 km Ulster Ultra', desc: 'Log 1,000 km on foot across Northern Ireland!', target: 1000, metric: 'distanceKm', xp: 9000 },
+  { id: 'dist-2500', title: '2,500 km Wayfarer', desc: 'Log 2,500 km — equivalent to circling Ireland!', target: 2500, metric: 'distanceKm', xp: 22000 },
 
-  // Landmarks (6)
+  // Landmarks (8)
   { id: 'lm-1', title: 'First Discovery', desc: 'Reveal your first landmark through the fog.', target: 1, metric: 'landmarks', xp: 100 },
   { id: 'lm-3', title: 'Local Historian', desc: 'Reveal 3 landmarks through the fog.', target: 3, metric: 'landmarks', xp: 200 },
   { id: 'lm-6', title: 'Story Seeker', desc: 'Reveal 6 landmarks.', target: 6, metric: 'landmarks', xp: 380 },
-  { id: 'lm-10', title: 'Heritage Hunter', desc: 'Reveal 10 landmarks across Antrim.', target: 10, metric: 'landmarks', xp: 600 },
-  { id: 'lm-15', title: 'Antrim Archivist', desc: 'Reveal 15 landmarks.', target: 15, metric: 'landmarks', xp: 950 },
-  { id: 'lm-all', title: 'Every Landmark Found', desc: 'Discover all 22 landmarks across Ballymena & Antrim.', target: 22, metric: 'landmarks', xp: 1500 },
+  { id: 'lm-10', title: 'Heritage Hunter', desc: 'Reveal 10 landmarks across Northern Ireland.', target: 10, metric: 'landmarks', xp: 600 },
+  { id: 'lm-15', title: 'Ulster Archivist', desc: 'Reveal 15 landmarks.', target: 15, metric: 'landmarks', xp: 950 },
+  { id: 'lm-25', title: 'Province Sightseer', desc: 'Discover 25 landmarks & shops across Northern Ireland.', target: 25, metric: 'landmarks', xp: 1800 },
+  { id: 'lm-45', title: 'Grand Heritage Master', desc: 'Discover 45 landmarks & shops across all six counties.', target: 45, metric: 'landmarks', xp: 3800 },
+  { id: 'lm-all', title: 'Every NI Landmark Found', desc: 'Discover all 70 landmarks & shops across Northern Ireland!', target: 70, metric: 'landmarks', xp: 8500 },
 
   // Streaks, Daily Challenges, Wardrobe Gear, Weather & Features (11)
   { id: 'daily-1', title: 'Daily Challenger', desc: 'Complete a Daily Street Challenge.', target: 1, metric: 'dailyDone', xp: 200 },
@@ -795,30 +1245,41 @@ export const DEMO_ROUTES = [
 
 export const RANKS = [
   { name: 'Pavement Rookie', minXp: 0 },
-  { name: 'Braid Stroller', minXp: 250 },
-  { name: 'Estate Scout', minXp: 650 },
-  { name: 'Village Pathfinder', minXp: 1300 },
-  { name: 'Tri-Town Regular', minXp: 2400 },
-  { name: 'Mid-Antrim Explorer', minXp: 4000 },
-  { name: 'Glens Voyager', minXp: 6500 },
-  { name: 'Antrim Trailblazer', minXp: 10000 },
-  { name: 'Ballymena Legend', minXp: 16000 },
-  { name: 'County Antrim Sovereign', minXp: 25000 }
+  { name: 'Braid Stroller', minXp: 350 },
+  { name: 'Estate Scout', minXp: 900 },
+  { name: 'Village Pathfinder', minXp: 1800 },
+  { name: 'Tri-Town Regular', minXp: 3500 },
+  { name: 'County Explorer', minXp: 6500 },
+  { name: 'Glens & Coast Voyager', minXp: 12000 },
+  { name: 'Foyle & Bann Trailblazer', minXp: 22000 },
+  { name: 'Mourne Summit Strider', minXp: 40000 },
+  { name: 'Sperrins Navigator', minXp: 70000 },
+  { name: 'Lakelands Ranger', minXp: 115000 },
+  { name: 'Orchard County Marshal', minXp: 185000 },
+  { name: 'Six-County Cartographer', minXp: 300000 },
+  { name: 'Ulster Grand Explorer', minXp: 520000 },
+  { name: 'Northern Ireland Legend', minXp: 900000 },
+  { name: 'Sovereign of Northern Ireland', minXp: 1600000 }
 ];
 
-export const MAX_LEVEL = 30;
+export const MAX_LEVEL = 100;
 
 /**
- * Cumulative XP required to reach a given level (1..30).
- * Balanced, slower long-term curve (Lv 2 at 450 XP, Lv 5 at ~3,920 XP, Lv 30 at ~365k XP)
- * so every level-up feels earned and rewarding.
+ * Cumulative XP required to reach a given level (1..100), scaled for all 32,697+ NI roads.
+ * Early levels remain crisp (Lv 2 at 450 XP, Lv 10 at ~16k XP, Lv 30 at ~365k XP),
+ * extending smoothly up to Level 100 (~2.8M XP) for province-wide completionists.
  */
 export function xpForLevel(level) {
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)));
   if (lv <= 1) return 0;
   let total = 0;
   for (let i = 1; i < lv; i++) {
-    total += 450 + (i - 1) * 320 + Math.floor((i - 1) * (i - 1) * 28);
+    if (i < 30) {
+      total += 450 + (i - 1) * 320 + Math.floor((i - 1) * (i - 1) * 28);
+    } else {
+      const k = i - 29;
+      total += 32000 + k * 420 + Math.floor(k * k * 4);
+    }
   }
   return total;
 }
