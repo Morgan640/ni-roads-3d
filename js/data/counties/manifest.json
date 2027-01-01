@@ -1,0 +1,41 @@
+{
+  "counties": {
+    "antrim": {
+      "name": "County Antrim",
+      "shortName": "Co. Antrim",
+      "count": 10505,
+      "sizeMB": 2.14
+    },
+    "londonderry": {
+      "name": "County Londonderry",
+      "shortName": "Co. Londonderry",
+      "count": 4228,
+      "sizeMB": 0.98
+    },
+    "down": {
+      "name": "County Down",
+      "shortName": "Co. Down",
+      "count": 9315,
+      "sizeMB": 1.95
+    },
+    "armagh": {
+      "name": "County Armagh",
+      "shortName": "Co. Armagh",
+      "count": 3485,
+      "sizeMB": 0.89
+    },
+    "tyrone": {
+      "name": "County Tyrone",
+      "shortName": "Co. Tyrone",
+      "count": 3284,
+      "sizeMB": 0.84
+    },
+    "fermanagh": {
+      "name": "County Fermanagh",
+      "shortName": "Co. Fermanagh",
+      "count": 1880,
+      "sizeMB": 0.51
+    }
+  },
+  "totalRoads": 32697
+}

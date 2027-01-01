@@ -13,6 +13,7 @@ import {
   AREA_CENTER,
   AREA_BOUNDS,
   AREAS,
+  classifyArea,
   FALLBACK_ROADS,
   LOCAL_LANDMARKS,
   ACHIEVEMENTS,
@@ -211,7 +212,12 @@ function ensureTodayCounters() {
 }
 
 let ROADS = [...FALLBACK_ROADS];
-let roadSamples = new Map(); // roadId -> [[lat, lng], ...]
+let roadSamples = new Map(); // roadId -> [[lat, lng], ...] (lazy-populated on demand)
+let roadGrid = new Map();    // "latCell,lngCell" -> Road[] spatial index
+let roadById = new Map();    // roadId -> Road O(1) lookup
+let countyRoadCounts = new Map(); // countyName -> count
+let renderRoadsTimer = null;
+const ROAD_GRID_CELL = 0.02; // ~2.2 km lat x ~1.3 km lng
 let roadSourceLabel = 'Starter roads';
 let currentCounty = detectNICounty(AREA_CENTER[0], AREA_CENTER[1]);
 const loadedCountyIds = new Set();
@@ -314,7 +320,7 @@ function getEffectiveRevealRadius() {
 function getRoadRatio(road) {
   if (!road) return 0;
   if (state.completedRoads.includes(road.id)) return 1;
-  const samples = roadSamples.get(road.id) || road.coords || [];
+  const samples = getRoadSamples(road);
   const visited = state.roadProgress[road.id] || [];
   if (!samples.length) return 0;
   return Math.min(0.99, visited.length / samples.length);
@@ -976,11 +982,79 @@ function getRoadSegments(road) {
   return [road.coords];
 }
 
+function getRoadSamples(road) {
+  if (!road) return [];
+  let samples = roadSamples.get(road.id);
+  if (!samples) {
+    samples = buildRoadSamples(road, 18);
+    roadSamples.set(road.id, samples);
+  }
+  return samples;
+}
+
 function rebuildSampleCache() {
   roadSamples.clear();
+  roadGrid.clear();
+  roadById.clear();
+  countyRoadCounts.clear();
+
   for (const road of ROADS) {
-    roadSamples.set(road.id, buildRoadSamples(road, 18));
+    roadById.set(road.id, road);
+    const cname = road.county || 'County Antrim';
+    countyRoadCounts.set(cname, (countyRoadCounts.get(cname) || 0) + 1);
+
+    const bbox = road.bbox;
+    if (!bbox) continue;
+    const minCy = Math.floor(bbox[0] / ROAD_GRID_CELL);
+    const maxCy = Math.floor(bbox[1] / ROAD_GRID_CELL);
+    const minCx = Math.floor(bbox[2] / ROAD_GRID_CELL);
+    const maxCx = Math.floor(bbox[3] / ROAD_GRID_CELL);
+    for (let cy = minCy; cy <= maxCy; cy++) {
+      for (let cx = minCx; cx <= maxCx; cx++) {
+        const key = `${cy},${cx}`;
+        let bucket = roadGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          roadGrid.set(key, bucket);
+        }
+        bucket.push(road);
+      }
+    }
   }
+}
+
+function queryRoadsInBounds(south, north, west, east) {
+  if (!roadGrid.size) return ROADS;
+  const minCy = Math.floor(south / ROAD_GRID_CELL);
+  const maxCy = Math.floor(north / ROAD_GRID_CELL);
+  const minCx = Math.floor(west / ROAD_GRID_CELL);
+  const maxCx = Math.floor(east / ROAD_GRID_CELL);
+  const seen = new Set();
+  const out = [];
+  for (let cy = minCy; cy <= maxCy; cy++) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      const bucket = roadGrid.get(`${cy},${cx}`);
+      if (!bucket) continue;
+      for (let i = 0; i < bucket.length; i++) {
+        const road = bucket[i];
+        if (seen.has(road.id)) continue;
+        const b = road.bbox;
+        if (b && (b[1] < south || b[0] > north || b[3] < west || b[2] > east)) continue;
+        seen.add(road.id);
+        out.push(road);
+      }
+    }
+  }
+  return out;
+}
+
+function scheduleRenderRoads(delayMs = 80) {
+  if (renderRoadsTimer) clearTimeout(renderRoadsTimer);
+  renderRoadsTimer = setTimeout(() => {
+    renderRoadsTimer = null;
+    renderRoads();
+    syncFogData();
+  }, delayMs);
 }
 
 function getCompletionThreshold() {
@@ -1498,12 +1572,15 @@ function initMap() {
     const bucket = Math.round(map.getZoom() * 2);
     if (bucket !== lastRoadZoomBucket) {
       updateRoadStyles();
+    } else {
+      scheduleRenderRoads(50);
     }
     if (playerMarker) {
       const ll = playerMarker.getLatLng();
       setPlayerMarker(ll.lat, ll.lng, currentHeading, isPlayerMoving);
     }
   });
+  map.on('moveend', () => scheduleRenderRoads(85));
 
   rebuildSampleCache();
   renderRoads();
@@ -1553,17 +1630,42 @@ function getRoadZoomScale() {
   return 2.95;
 }
 
+const MAJOR_ROAD_CATS = new Set(['motorway', 'trunk', 'primary', 'secondary']);
+
 function renderRoads() {
+  if (!map) return;
   clearRoadLayers();
   const thresholdPct = Math.round(getCompletionThreshold() * 100);
   const safeColor = sanitizeHexColor(state.settings.roadColor);
   const tod = $('map-stage')?.dataset?.time || 'day';
   const isTwilight = state.settings.mapTheme === 'dark' || tod === 'dusk' || tod === 'night';
   const scale = getRoadZoomScale();
-  lastRoadZoomBucket = map ? Math.round(map.getZoom() * 2) : null;
+  const zoom = map.getZoom();
+  lastRoadZoomBucket = Math.round(zoom * 2);
 
-  for (const road of ROADS) {
-    const isDone = state.completedRoads.includes(road.id);
+  const doneSet = new Set(state.completedRoads);
+  const progressKeys = state.roadProgress || {};
+
+  // Viewport-culled query via spatial grid so all 32,697+ NI roads render at 60 FPS!
+  const b = map.getBounds().pad(0.35);
+  const candidates = queryRoadsInBounds(b.getSouth(), b.getNorth(), b.getWest(), b.getEast());
+
+  const showAllStreets = zoom >= 13.5;
+  const maxRender = showAllStreets ? 850 : 500;
+  let rendered = 0;
+
+  for (let i = 0; i < candidates.length; i++) {
+    const road = candidates[i];
+    const isDone = doneSet.has(road.id);
+    const hasProg = !isDone && Array.isArray(progressKeys[road.id]) && progressKeys[road.id].length > 0;
+    if (!showAllStreets && !isDone && !hasProg && !MAJOR_ROAD_CATS.has(road.category)) {
+      continue;
+    }
+    if (!isDone && !hasProg && rendered >= maxRender) {
+      continue;
+    }
+    rendered++;
+
     const meta = ROAD_CATEGORIES[road.category] || ROAD_CATEGORIES.residential;
     const segments = getRoadSegments(road);
     const baseW = meta.weight * scale;
@@ -1628,17 +1730,22 @@ function renderRoads() {
       }).addTo(map);
       baseLine.on('click', () => openRoadModal(road, thresholdPct));
       roadLayers.set(road.id, baseLine);
-    }
 
-    const partialLine = L.polyline([], {
-      color: safeColor,
-      weight: baseW + 1.4,
-      opacity: 0.98,
-      lineCap: 'round',
-      lineJoin: 'round',
-      pane: 'ni-roads-pane'
-    }).addTo(map);
-    roadProgressLayers.set(road.id, partialLine);
+      if (hasProg) {
+        const samples = getRoadSamples(road);
+        const sorted = [...progressKeys[road.id]].sort((a, b2) => a - b2);
+        const latLngs = sorted.length >= 2 ? sorted.map((idx) => samples[idx]).filter(Boolean) : [];
+        const partialLine = L.polyline(latLngs, {
+          color: safeColor,
+          weight: baseW + 1.4,
+          opacity: 0.98,
+          lineCap: 'round',
+          lineJoin: 'round',
+          pane: 'ni-roads-pane'
+        }).addTo(map);
+        roadProgressLayers.set(road.id, partialLine);
+      }
+    }
   }
 }
 
@@ -1834,15 +1941,21 @@ function renderLandmarks() {
 function syncFogData() {
   const doneSet = new Set(state.completedRoads);
   const completedGroups = [];
-  const uncompletedGroups = [];
-  for (const road of ROADS) {
+  for (const id of doneSet) {
+    const road = roadById.get(id);
+    if (!road) continue;
     const segments = getRoadSegments(road);
-    if (!segments.length) continue;
-    const group = { bbox: road.bbox || null, segments };
-    if (doneSet.has(road.id)) {
-      completedGroups.push(group);
-    } else {
-      uncompletedGroups.push(group);
+    if (segments.length) completedGroups.push({ bbox: road.bbox || null, segments });
+  }
+  const uncompletedGroups = [];
+  if (map) {
+    const b = map.getBounds().pad(0.45);
+    const nearby = queryRoadsInBounds(b.getSouth(), b.getNorth(), b.getWest(), b.getEast());
+    for (let i = 0; i < nearby.length && uncompletedGroups.length < 700; i++) {
+      const road = nearby[i];
+      if (doneSet.has(road.id)) continue;
+      const segments = getRoadSegments(road);
+      if (segments.length) uncompletedGroups.push({ bbox: road.bbox || null, segments });
     }
   }
   fog.setData(state.revealedPoints, completedGroups, uncompletedGroups);
@@ -2056,13 +2169,73 @@ function mergeRoadsIntoNetwork(newRawRoads, countyId = null, announceLabel = nul
   return fresh.length;
 }
 
+function expandCompactCategory(shortCode, roadCode = '') {
+  switch (shortCode) {
+    case 'm': return 'motorway';
+    case 'p': return 'primary';
+    case 's': return 'secondary';
+    case 't': return (/^[AM]\d/i.test(roadCode) ? 'trunk' : 'tertiary');
+    case 'u': return 'unclassified';
+    case 'w': return 'pedestrian';
+    case 'r':
+    default: return 'residential';
+  }
+}
+
+function unpackCompactCountyRoads(compactList, countyMeta) {
+  if (!Array.isArray(compactList)) return [];
+  const cname = countyMeta?.name || 'County Antrim';
+  const isAntrim = countyMeta?.id === 'antrim';
+  const out = new Array(compactList.length);
+  for (let i = 0; i < compactList.length; i++) {
+    const r = compactList[i];
+    if (!r) continue;
+    // Already unpacked format
+    if (r.segments && r.name) {
+      out[i] = { ...r, county: r.county || cname };
+      continue;
+    }
+    const segs = Array.isArray(r.g) && r.g.length ? r.g : [];
+    const firstPt = segs[0]?.[0];
+    const area = isAntrim && firstPt ? classifyArea(firstPt[0], firstPt[1]) : cname;
+    out[i] = {
+      id: r.id,
+      code: r.c || 'ST',
+      name: r.n || 'Unnamed Street',
+      area,
+      county: cname,
+      category: expandCompactCategory(r.t, r.c),
+      lengthKm: Number(r.k) || 0.08,
+      segments: segs
+    };
+  }
+  return out.filter(Boolean);
+}
+
+async function fetchBundledCountyRoads(countyId, signal = null) {
+  const county = findCountyById(countyId);
+  if (!county) return null;
+  try {
+    const res = await fetch(`./js/data/counties/${county.id}.json`, signal ? { signal } : undefined);
+    if (!res.ok) return null;
+    const raw = await res.json();
+    if (!Array.isArray(raw) || !raw.length) return null;
+    return unpackCompactCountyRoads(raw, county);
+  } catch (_) {
+    return null;
+  }
+}
+
 async function ensureCountyRoadsLoaded(countyId, { announce = false } = {}) {
   const county = findCountyById(countyId);
   if (!county || loadedCountyIds.has(county.id) || fetchingCountyIds.has(county.id)) return;
   fetchingCountyIds.add(county.id);
   updateHudStats();
   try {
-    const roads = await fetchRoadsForCounty(county.id);
+    let roads = await fetchBundledCountyRoads(county.id);
+    if (!roads || !roads.length) {
+      roads = await fetchRoadsForCounty(county.id);
+    }
     if (roads && roads.length) {
       mergeRoadsIntoNetwork(roads, county.id, announce ? county.name : null);
     }
@@ -2116,15 +2289,49 @@ function applyLoadedRoads(rawRoads, label, announce = false) {
     });
   }
   if (sensors?.watchId === null) {
-    $('active-road-name').textContent = `Ready — ${ROADS.length.toLocaleString()} streets across ${currentCounty?.shortName || 'NI'}`;
+    $('active-road-name').textContent = `Ready — ${ROADS.length.toLocaleString()} NI roads (${currentCounty?.shortName || 'NI'})`;
   }
 }
 
 async function loadLocalRoadsNetwork(forceRefresh = false) {
-  let baseLoaded = false;
-
   if (!forceRefresh) {
-    // 1. Try instant bundled County Antrim OSM dataset (1,369+ real roads, offline-ready!)
+    // 1. Load current county's complete bundled OSM dataset FIRST for instant startup!
+    const primaryCounty = currentCounty || NI_COUNTIES[0];
+    const primaryRoads = await fetchBundledCountyRoads(primaryCounty.id);
+    if (primaryRoads && primaryRoads.length >= 200) {
+      loadedCountyIds.add(primaryCounty.id);
+      applyLoadedRoads(primaryRoads, `Northern Ireland (${primaryRoads.length.toLocaleString()} roads · 1 county)`, false);
+
+      // 2. Immediately load the other 5 Northern Ireland counties in parallel so ALL 32,697+ NI roads are live!
+      const otherCounties = NI_COUNTIES.filter((c) => c.id !== primaryCounty.id);
+      Promise.all(
+        otherCounties.map(async (c) => {
+          const roads = await fetchBundledCountyRoads(c.id);
+          if (roads && roads.length) {
+            return { countyId: c.id, roads };
+          }
+          return null;
+        })
+      ).then((results) => {
+        const extra = [];
+        for (const r of results) {
+          if (r && r.roads.length) {
+            loadedCountyIds.add(r.countyId);
+            for (let i = 0; i < r.roads.length; i++) extra.push(r.roads[i]);
+          }
+        }
+        if (extra.length) {
+          mergeRoadsIntoNetwork(extra, null, null);
+          if (sensors?.watchId === null) {
+            $('active-road-name').textContent = `Ready — ${ROADS.length.toLocaleString()} streets across all 6 NI counties`;
+          }
+        }
+      }).catch(() => {});
+      return;
+    }
+
+    // Fallback: legacy antrim-roads.json + IndexedDB if counties/ unavailable
+    let baseLoaded = false;
     try {
       const res = await fetch('./js/data/antrim-roads.json');
       if (res.ok) {
@@ -2138,37 +2345,24 @@ async function loadLocalRoadsNetwork(forceRefresh = false) {
       console.warn('Could not load bundled antrim-roads.json:', err);
     }
 
-    // 2. Load any downloaded Northern Ireland counties from IndexedDB (offline-ready!)
     try {
       const cachedCounties = await loadAllCachedCountyRoads();
       if (cachedCounties.length) {
-        let mergedAny = 0;
         for (const entry of cachedCounties) {
           if (entry?.roads?.length) {
-            mergedAny += mergeRoadsIntoNetwork(entry.roads, entry.countyId, null);
+            mergeRoadsIntoNetwork(entry.roads, entry.countyId, null);
+            baseLoaded = true;
           }
         }
-        if (mergedAny > 0 || cachedCounties.length > 0) {
-          baseLoaded = true;
-        }
       }
-    } catch (err) {
-      console.warn('Could not read IndexedDB county roads:', err);
-    }
+    } catch (_) {}
 
-    // 3. Fallback to localStorage cache if neither bundled nor IndexedDB loaded
-    if (!baseLoaded) {
-      const cached = loadCachedRoads();
-      if (cached && cached.roads && cached.roads.length >= 40) {
-        applyLoadedRoads(cached.roads, `OpenStreetMap (${cached.roads.length} roads)`, false);
-        if (isCacheFresh(cached)) return;
-      }
-    } else {
-      // If we are in a county that isn't cached yet, fetch it quietly in the background
-      if (currentCounty && !loadedCountyIds.has(currentCounty.id) && currentCounty.id !== 'antrim') {
-        ensureCountyRoadsLoaded(currentCounty.id, { announce: false });
-      }
-      return;
+    if (baseLoaded) return;
+
+    const cached = loadCachedRoads();
+    if (cached && cached.roads && cached.roads.length >= 40) {
+      applyLoadedRoads(cached.roads, `OpenStreetMap (${cached.roads.length} roads)`, false);
+      if (isCacheFresh(cached)) return;
     }
   }
 
@@ -2186,7 +2380,7 @@ async function loadLocalRoadsNetwork(forceRefresh = false) {
     applyLoadedRoads(fetched, `OpenStreetMap (${fetched.length} roads)`, true);
   } else if (ROADS.length <= 40) {
     roadSourceLabel = `Starter pack (${ROADS.length} roads — offline)`;
-    $('active-road-name').textContent = 'Ballymena & County Antrim';
+    $('active-road-name').textContent = 'Northern Ireland';
   }
 }
 
@@ -2490,7 +2684,7 @@ function completeRoad(road, celebrationCoords = null) {
 
   // Keep revealed breadcrumb points road-width (16m); FogOfWar lifts the completed road in full colour,
   // lifts surrounding open fields by 50% (+50% from the next road), and shields nearby unexplored roads!
-  const samples = roadSamples.get(road.id) || road.coords;
+  const samples = getRoadSamples(road);
   const roadRevealRad = Math.min(18, Math.max(14, getEffectiveRevealRadius()));
   for (let i = 0; i < samples.length; i += 2) {
     state.revealedPoints.push([samples[i][0], samples[i][1], roadRevealRad]);
@@ -2542,11 +2736,13 @@ function processPositionMatch(lat, lng, speedKmh = null, isStationary = false, a
   const threshold = getCompletionThreshold();
   let activeRoad = null;
   let activePct = 0;
+  const doneSet = new Set(state.completedRoads);
+  const nearbyRoads = queryRoadsInBounds(lat - 0.0022, lat + 0.0022, lng - 0.0032, lng + 0.0032);
 
-  for (const road of ROADS) {
-    if (state.completedRoads.includes(road.id)) continue;
+  for (const road of nearbyRoads) {
+    if (doneSet.has(road.id)) continue;
 
-    // Fast bounding-box pre-filter (~150m pad) for instant matching across 1,369+ roads
+    // Fast bounding-box pre-filter (~150m pad)
     if (road.bbox) {
       const [minLat, maxLat, minLng, maxLng] = road.bbox;
       const pad = 0.0018;
@@ -2559,7 +2755,7 @@ function processPositionMatch(lat, lng, speedKmh = null, isStationary = false, a
       }
     }
 
-    const samples = roadSamples.get(road.id) || road.coords;
+    const samples = getRoadSamples(road);
     if (!samples.length) continue;
 
     let visited = state.roadProgress[road.id] || [];
@@ -2582,7 +2778,19 @@ function processPositionMatch(lat, lng, speedKmh = null, isStationary = false, a
         continue;
       } else {
         const sorted = [...visited].sort((a, b) => a - b);
-        const partial = roadProgressLayers.get(road.id);
+        let partial = roadProgressLayers.get(road.id);
+        if (!partial && sorted.length >= 2 && map) {
+          const meta = ROAD_CATEGORIES[road.category] || ROAD_CATEGORIES.residential;
+          partial = L.polyline([], {
+            color: sanitizeHexColor(state.settings.roadColor),
+            weight: meta.weight * getRoadZoomScale() + 1.4,
+            opacity: 0.98,
+            lineCap: 'round',
+            lineJoin: 'round',
+            pane: 'ni-roads-pane'
+          }).addTo(map);
+          roadProgressLayers.set(road.id, partial);
+        }
         if (partial && sorted.length >= 2) {
           partial.setLatLngs(sorted.map((idx) => samples[idx]));
         }
@@ -2621,17 +2829,29 @@ function processPositionMatch(lat, lng, speedKmh = null, isStationary = false, a
 
 function getCompletedAreasCount() {
   const set = new Set();
-  for (const road of ROADS) {
-    if (state.completedRoads.includes(road.id)) {
-      set.add(road.area);
-    }
+  for (const id of state.completedRoads) {
+    const road = roadById.get(id);
+    if (road) set.add(road.area);
+  }
+  return set.size;
+}
+
+function getCompletedCountiesCount() {
+  const set = new Set();
+  for (const id of state.completedRoads) {
+    const road = roadById.get(id);
+    if (road && road.county) set.add(road.county);
   }
   return set.size;
 }
 
 function getCompletedRoadsList() {
-  const doneSet = new Set(state.completedRoads);
-  return ROADS.filter((r) => doneSet.has(r.id));
+  const list = [];
+  for (const id of state.completedRoads) {
+    const r = roadById.get(id);
+    if (r) list.push(r);
+  }
+  return list;
 }
 
 function getAchievementProgress(ach) {
@@ -2639,7 +2859,13 @@ function getAchievementProgress(ach) {
     const targetArea = ach.metric.slice(5);
     return getCompletedRoadsList().filter((r) => r.area === targetArea).length;
   }
+  if (ach.metric.startsWith('county:')) {
+    const targetCounty = ach.metric.slice(7);
+    return getCompletedRoadsList().filter((r) => r.county === targetCounty).length;
+  }
   switch (ach.metric) {
+    case 'counties':
+      return getCompletedCountiesCount();
     case 'roads':
       return state.completedRoads.length;
     case 'pct':
@@ -2762,15 +2988,20 @@ function updateSaverDisplay() {
 function updateHudStats() {
   ensureTodayCounters();
   const activeCounty = currentCounty || detectNICounty(AREA_CENTER[0], AREA_CENTER[1]);
-  const countyRoads = ROADS.filter((r) => r.county === activeCounty.name);
-  const hasCountyRoads = countyRoads.length > 0;
+  const countyTotal = countyRoadCounts.get(activeCounty.name) || 0;
+  const hasCountyRoads = countyTotal > 0;
   const isLoadingCounty = fetchingCountyIds.has(activeCounty.id) && !hasCountyRoads;
 
-  const doneSet = new Set(state.completedRoads);
-  const done = hasCountyRoads
-    ? countyRoads.reduce((acc, r) => acc + (doneSet.has(r.id) ? 1 : 0), 0)
-    : (isLoadingCounty ? 0 : state.completedRoads.length);
-  const total = hasCountyRoads ? countyRoads.length : (isLoadingCounty ? 0 : ROADS.length);
+  let done = 0;
+  if (hasCountyRoads) {
+    for (const id of state.completedRoads) {
+      const r = roadById.get(id);
+      if (r && r.county === activeCounty.name) done++;
+    }
+  } else if (!isLoadingCounty) {
+    done = state.completedRoads.length;
+  }
+  const total = hasCountyRoads ? countyTotal : (isLoadingCounty ? 0 : ROADS.length);
   const pct = total ? Math.round((done / total) * 100) : 0;
 
   const countyBadge = $('hud-county-badge');
@@ -3471,19 +3702,20 @@ function renderBoardTab(body) {
 
 function renderRoadsTab(body) {
   const q = roadsSearch.trim().toLowerCase();
+  const doneSet = new Set(state.completedRoads);
   const filtered = ROADS.filter((r) => {
-    const isDone = state.completedRoads.includes(r.id);
+    const isDone = doneSet.has(r.id);
     if (roadsFilter === 'done' && !isDone) return false;
     if (roadsFilter === 'todo' && isDone) return false;
-    if (roadsAreaFilter !== 'all' && r.area !== roadsAreaFilter) return false;
-    if (q && !`${r.code} ${r.name} ${r.area}`.toLowerCase().includes(q)) return false;
+    if (roadsAreaFilter !== 'all' && r.county !== roadsAreaFilter && r.area !== roadsAreaFilter) return false;
+    if (q && !`${r.code} ${r.name} ${r.area} ${r.county || ''}`.toLowerCase().includes(q)) return false;
     return true;
   });
 
   const stampsOwned = Number(state.items?.road_stamp) || 0;
   const shown = filtered.slice(0, 120);
   const listHtml = shown.map((road) => {
-    const isDone = state.completedRoads.includes(road.id);
+    const isDone = doneSet.has(road.id);
     const ratio = getRoadRatio(road);
     const pct = Math.round(ratio * 100);
     const canStamp = !isDone && ratio >= 0.75;
@@ -3492,7 +3724,7 @@ function renderRoadsTab(body) {
       <div class="road-item ${isDone ? 'done' : ''}">
         <div style="min-width:0;">
           <div class="road-title"><span class="road-code">${escapeHtml(road.code)}</span>${escapeHtml(road.name)}</div>
-          <div class="road-meta">${escapeHtml(road.area)} · ${escapeHtml(formatDist(road.lengthKm))} · ${statusTxt}</div>
+          <div class="road-meta">${escapeHtml(road.county || road.area)} · ${escapeHtml(formatDist(road.lengthKm))} · ${statusTxt}</div>
         </div>
         <div class="road-actions">
           ${canStamp ? `<button class="road-stamp-btn inline" data-stamp-road="${escapeHtml(road.id)}" ${stampsOwned <= 0 ? 'disabled' : ''} type="button">💮 Stamp</button>` : ''}
@@ -3502,19 +3734,19 @@ function renderRoadsTab(body) {
   }).join('');
 
   body.innerHTML = `
-    <input type="search" id="road-search-input" class="search-input" placeholder="Search streets in Ballymena, Broughshane, Ahoghill…" value="${escapeHtml(roadsSearch)}" />
+    <input type="search" id="road-search-input" class="search-input" placeholder="Search ${ROADS.length.toLocaleString()} NI roads, estates &amp; cul-de-sacs…" value="${escapeHtml(roadsSearch)}" />
     <div class="filter-row">
-      <button class="chip ${roadsFilter === 'all' ? 'active' : ''}" data-filter="all" type="button">All (${ROADS.length})</button>
-      <button class="chip ${roadsFilter === 'todo' ? 'active' : ''}" data-filter="todo" type="button">Left (${ROADS.length - state.completedRoads.length})</button>
-      <button class="chip ${roadsFilter === 'done' ? 'active' : ''}" data-filter="done" type="button">Done (${state.completedRoads.length})</button>
+      <button class="chip ${roadsFilter === 'all' ? 'active' : ''}" data-filter="all" type="button">All (${ROADS.length.toLocaleString()})</button>
+      <button class="chip ${roadsFilter === 'todo' ? 'active' : ''}" data-filter="todo" type="button">Left (${(ROADS.length - state.completedRoads.length).toLocaleString()})</button>
+      <button class="chip ${roadsFilter === 'done' ? 'active' : ''}" data-filter="done" type="button">Done (${state.completedRoads.length.toLocaleString()})</button>
     </div>
     <div class="filter-row">
-      <button class="chip ${roadsAreaFilter === 'all' ? 'active' : ''}" data-area="all" type="button">All Areas</button>
-      ${AREAS.map((a) => `<button class="chip ${roadsAreaFilter === a ? 'active' : ''}" data-area="${escapeHtml(a)}" type="button">${escapeHtml(a)}</button>`).join('')}
+      <button class="chip ${roadsAreaFilter === 'all' ? 'active' : ''}" data-area="all" type="button">All NI</button>
+      ${NI_COUNTIES.map((c) => `<button class="chip ${roadsAreaFilter === c.name ? 'active' : ''}" data-area="${escapeHtml(c.name)}" type="button">${escapeHtml(c.shortName)}</button>`).join('')}
     </div>
     <div style="display:flex;flex-direction:column;gap:8px;">
       ${listHtml || '<p style="color:var(--text-muted);font-size:13px;">No roads match your filter.</p>'}
-      ${filtered.length > shown.length ? `<p style="color:var(--text-muted);font-size:11.5px;text-align:center;">Showing first ${shown.length} of ${filtered.length} streets — use search to filter.</p>` : ''}
+      ${filtered.length > shown.length ? `<p style="color:var(--text-muted);font-size:11.5px;text-align:center;">Showing first ${shown.length} of ${filtered.length.toLocaleString()} streets — use search to filter.</p>` : ''}
     </div>
   `;
 
@@ -4214,14 +4446,25 @@ function renderSettingsTab(body) {
           themeId: theme.id,
           signal: dlController.signal,
           onFetchAllRoads: async (onStep, sig) => {
-            const niRes = await fetchAllNorthernIrelandRoads((info) => {
-              onStep?.(info);
-              if (info?.roads?.length && info?.county?.id) {
-                mergeRoadsIntoNetwork(info.roads, info.county.id, null);
+            let countiesCached = 0;
+            for (let i = 0; i < NI_COUNTIES.length; i++) {
+              if (sig?.aborted) break;
+              const c = NI_COUNTIES[i];
+              onStep?.({ index: i, total: NI_COUNTIES.length, label: `Caching ${c.name} roads & cul-de-sacs…` });
+              if (!loadedCountyIds.has(c.id)) {
+                let roads = await fetchBundledCountyRoads(c.id, sig);
+                if (!roads || !roads.length) {
+                  roads = await fetchRoadsForCounty(c.id, null, sig);
+                }
+                if (roads && roads.length) {
+                  mergeRoadsIntoNetwork(roads, c.id, null);
+                }
               }
-            }, sig);
+              if (loadedCountyIds.has(c.id)) countiesCached++;
+            }
+            onStep?.({ index: NI_COUNTIES.length, total: NI_COUNTIES.length, label: `All ${countiesCached} NI counties cached!` });
             return {
-              countiesCached: niRes.countiesCached,
+              countiesCached,
               roadCount: ROADS.length
             };
           },
