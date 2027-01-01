@@ -435,6 +435,64 @@ body.eco-mode .leaflet-pane.leaflet-overlay-pane canvas {
 }
 
 /* ── Screen-Space Tall 3rd-Person Trainer & Sweeping Radar Rings ─────────── */
+/* Screen-space upright 3D landmarks & shops (never flattened by Leaflet's overflow:hidden) */
+#landmarks-screen-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.landmark-anchor-dot {
+  width: 2px;
+  height: 2px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.screen-landmark-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 52px;
+  height: 64px;
+  margin-left: -26px;
+  margin-top: -58px;
+  pointer-events: auto;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  transform-origin: 50% 92%;
+  will-change: transform;
+  filter: drop-shadow(0 6px 10px rgba(2, 6, 23, 0.58));
+}
+
+.screen-landmark-pin .landmark-beacon-svg-wrap {
+  width: 52px;
+  height: 64px;
+  transform: none;
+  animation: screenBeaconFloat 2.8s ease-in-out infinite;
+}
+
+.screen-landmark-pin.is-ready .landmark-beacon-svg-wrap {
+  filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.85));
+}
+
+.screen-landmark-pin.is-shop.is-ready .landmark-beacon-svg-wrap {
+  filter: drop-shadow(0 0 12px rgba(52, 211, 153, 0.85));
+}
+
+.screen-landmark-pin.is-visited .landmark-beacon-svg-wrap {
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.72));
+}
+
+@keyframes screenBeaconFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
 #player-screen-rig {
   position: absolute;
   left: 50%;

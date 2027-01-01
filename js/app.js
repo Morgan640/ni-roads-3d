@@ -157,14 +157,15 @@ const MAP_THEMES = [
 ];
 
 const DISTANCE_MILESTONES = [
-  { km: 1, text: '≈ 1 lap around People’s Park' },
-  { km: 3.2, text: '≈ Ballymena → Galgorm Castle' },
-  { km: 6.4, text: '≈ Ballymena → Broughshane village' },
-  { km: 12, text: '≈ Ballymena → Ahoghill & back' },
-  { km: 21.1, text: '≈ Half marathon across Mid-Antrim!' },
-  { km: 42.2, text: '≈ Full marathon! Slemish to Belfast!' },
-  { km: 65, text: '≈ Ballymena → Giant’s Causeway!' },
-  { km: 120, text: '≈ Full Antrim Coast touring loop!' }
+  { km: 1, text: '≈ 1 lap around a local park' },
+  { km: 3.2, text: '≈ Derry City Walls & Peace Bridge loop' },
+  { km: 6.4, text: '≈ Giant’s Causeway coastal cliff walk' },
+  { km: 12, text: '≈ Cuilcagh Stairway to Heaven & back' },
+  { km: 21.1, text: '≈ Half marathon — Belfast to Bangor!' },
+  { km: 42.2, text: '≈ Full marathon across the Mourne Foothills!' },
+  { km: 65, text: '≈ Causeway Coast touring route!' },
+  { km: 120, text: '≈ Full Lough Neagh shoreline loop!' },
+  { km: 250, text: '≈ Belfast → Derry → Enniskillen tour!' }
 ];
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -238,6 +239,7 @@ let roadHaloLayers = new Map();
 let roadHighlightLayers = new Map();
 let roadProgressLayers = new Map();
 let landmarkMarkers = new Map();
+let landmarkScreenEls = new Map(); // landmarkId -> { lm, el } upright screen-space pins
 let targetRoadId = null;
 let targetLineLayer = null;
 let targetBeaconMarker = null;
@@ -1116,6 +1118,7 @@ function setCameraYaw(deg, instant = false) {
   const degEl = $('compass-deg');
   if (needle) needle.style.transform = `rotate(${cameraYawDeg.toFixed(1)}deg)`;
   if (degEl) degEl.textContent = `${String(Math.round(normalizedHeading) % 360).padStart(3, '0')}°`;
+  syncScreenLandmarks();
 }
 
 let petBehaviorState = 'idle'; // 'idle' | 'sit' | 'eat' | 'scratch' | 'zoomies' | 'walk'
@@ -1290,6 +1293,8 @@ function updateMapTilt(instant = false) {
   }
 
   syncScreenPlayerRig();
+  syncScreenLandmarks();
+  if (!instant) setTimeout(syncScreenLandmarks, 260);
 
   const btn = $('tilt-toggle-btn');
   const is3d = enabled && factor > 0.05;
@@ -1566,7 +1571,11 @@ function initMap() {
   }
 
   // Smoothly tilt between 2D (zoomed out) and 3D (zoomed in)
-  map.on('zoom', () => updateMapTilt());
+  map.on('move', () => syncScreenLandmarks());
+  map.on('zoom', () => {
+    updateMapTilt();
+    syncScreenLandmarks();
+  });
   map.on('zoomend', () => {
     updateMapTilt();
     const bucket = Math.round(map.getZoom() * 2);
@@ -1579,8 +1588,12 @@ function initMap() {
       const ll = playerMarker.getLatLng();
       setPlayerMarker(ll.lat, ll.lng, currentHeading, isPlayerMoving);
     }
+    syncScreenLandmarks();
   });
-  map.on('moveend', () => scheduleRenderRoads(85));
+  map.on('moveend', () => {
+    scheduleRenderRoads(85);
+    syncScreenLandmarks();
+  });
 
   rebuildSampleCache();
   renderRoads();
@@ -1900,11 +1913,21 @@ function renderLandmarks() {
     map.removeLayer(m);
   }
   landmarkMarkers.clear();
+  landmarkScreenEls.clear();
+
+  const screenLayer = $('landmarks-screen-layer');
+  if (screenLayer) screenLayer.innerHTML = '';
 
   const me = getPlayerPos();
   const now = Date.now();
   const reachKm = getLandmarkInteractRadiusKm(state, now);
   const isTester = Boolean(state.settings?.testerMode);
+  const anchorIcon = L.divIcon({
+    className: 'landmark-anchor-dot',
+    html: '',
+    iconSize: [2, 2],
+    iconAnchor: [1, 1]
+  });
 
   for (const lm of LOCAL_LANDMARKS) {
     const discovered = state.discoveredLandmarks.includes(lm.id);
@@ -1914,28 +1937,85 @@ function renderLandmarks() {
     const dist = distanceKm(me, [lm.lat, lm.lng]);
     const ready = (cd === 0 && dist <= reachKm) || isTester;
 
-    const icon = L.divIcon({
-      className: '',
-      html: `
+    // Invisible 2px geo-anchor inside Leaflet so the browser computes its exact 3D-tilted + yawed screen coords
+    const marker = L.marker([lm.lat, lm.lng], {
+      icon: anchorIcon,
+      interactive: false,
+      pane: 'markerPane'
+    }).addTo(map);
+    landmarkMarkers.set(lm.id, marker);
+
+    // Crisp, truly UPRIGHT 3D pin in screen space (never flattened by Leaflet's overflow:hidden!)
+    if (screenLayer) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `screen-landmark-pin ${visited ? 'discovered is-visited' : ''} ${isShop ? 'is-shop' : ''} ${ready ? 'drop-ready is-ready' : ''}`;
+      btn.setAttribute('aria-label', lm.name);
+      btn.title = lm.name;
+      btn.innerHTML = `
         <div class="landmark-beacon landmark-beacon-svg-wrap ${visited ? 'discovered is-visited' : ''} ${isShop ? 'is-shop' : ''} ${ready ? 'drop-ready is-ready' : ''}">
           ${buildBeaconPinSvg({ isShop, visited })}
           ${visited ? '<span class="beacon-visited-tick" title="Visited">✓</span>' : ''}
-        </div>`,
-      iconSize: [52, 64],
-      iconAnchor: [26, 58]
-    });
-    const marker = L.marker([lm.lat, lm.lng], {
-      icon,
-      pane: 'markerPane'
-    }).addTo(map);
-
-    marker.on('click', (e) => {
-      L.DomEvent.stopPropagation(e);
-      openLandmarkModal(lm);
-    });
-    landmarkMarkers.set(lm.id, marker);
+        </div>`;
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        openLandmarkModal(lm);
+      };
+      screenLayer.appendChild(btn);
+      landmarkScreenEls.set(lm.id, { lm, el: btn });
+    }
   }
   syncFogBeacons();
+  syncScreenLandmarks();
+}
+
+function syncScreenLandmarks() {
+  if (!map || !landmarkScreenEls.size) return;
+  const stage = $('map-stage');
+  if (!stage) return;
+  const stageRect = stage.getBoundingClientRect();
+  if (stageRect.width <= 0 || stageRect.height <= 0) return;
+
+  const zoom = map.getZoom();
+  const is3d = state.settings.map3dEnabled !== false && zoom > TILT_START_ZOOM;
+  const bounds = map.getBounds().pad(is3d ? 2.5 : 0.65);
+  const topCutoff = is3d ? Math.max(76, stageRect.height * 0.14) : -50;
+  const baseScale = zoom <= 11 ? 0.62 : zoom <= 13 ? 0.74 : zoom <= 15 ? 0.88 : 1.0;
+
+  for (const [id, entry] of landmarkScreenEls.entries()) {
+    const { lm, el } = entry;
+    if (!bounds.contains([lm.lat, lm.lng])) {
+      el.style.display = 'none';
+      continue;
+    }
+    const marker = landmarkMarkers.get(id);
+    const anchorEl = marker?.getElement?.();
+    if (!anchorEl) {
+      el.style.display = 'none';
+      continue;
+    }
+    const rect = anchorEl.getBoundingClientRect();
+    const sx = rect.left + rect.width * 0.5 - stageRect.left;
+    const sy = rect.top + rect.height * 0.5 - stageRect.top;
+
+    if (
+      !Number.isFinite(sx) || !Number.isFinite(sy) ||
+      sx < -60 || sx > stageRect.width + 60 ||
+      sy < topCutoff || sy > stageRect.height + 64
+    ) {
+      el.style.display = 'none';
+      continue;
+    }
+
+    // Subtle 3D depth scaling: smaller near distant horizon, larger in foreground!
+    const depthFactor = is3d
+      ? Math.max(0.72, Math.min(1.16, 0.70 + (sy / stageRect.height) * 0.48))
+      : 1.0;
+    const finalScale = baseScale * depthFactor;
+    el.style.display = 'block';
+    el.style.zIndex = String(Math.round(10 + Math.max(0, sy)));
+    el.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) scale(${finalScale.toFixed(3)})`;
+  }
 }
 
 function syncFogData() {
@@ -2935,7 +3015,8 @@ function checkAchievements() {
 
 function spinRoadRoulette() {
   const doneSet = new Set(state.completedRoads);
-  const priorityPool = ROADS.filter((r) => !doneSet.has(r.id) && ['Ballymena', 'Ahoghill', 'Broughshane'].includes(r.area));
+  const countyName = currentCounty?.name || 'County Antrim';
+  const priorityPool = ROADS.filter((r) => !doneSet.has(r.id) && r.county === countyName);
   const pool = priorityPool.length ? priorityPool : ROADS.filter((r) => !doneSet.has(r.id));
   if (!pool.length) {
     showToast({ type: 'achievement', icon: '👑', kicker: 'Legend!', title: 'You walked every single road!' });
@@ -3121,17 +3202,25 @@ function renderStatsTab(body) {
   const unlockedGearCount = getUnlockedGearIds(unlockCtx).size;
   const totalGearCount = HATS.length + SHIRTS.length + SHOES.length;
 
-  const areaRows = AREAS.map((area) => {
-    const aRoads = ROADS.filter((r) => r.area === area);
-    const aDone = aRoads.filter((r) => state.completedRoads.includes(r.id)).length;
-    const aPct = aRoads.length ? Math.round((aDone / aRoads.length) * 100) : 0;
+  const countyDoneCounts = new Map();
+  for (const id of state.completedRoads) {
+    const r = roadById.get(id);
+    if (r && r.county) {
+      countyDoneCounts.set(r.county, (countyDoneCounts.get(r.county) || 0) + 1);
+    }
+  }
+  const countyRows = NI_COUNTIES.map((c) => {
+    const cTotal = countyRoadCounts.get(c.name) || 0;
+    const cDone = countyDoneCounts.get(c.name) || 0;
+    const cPct = cTotal ? Math.round((cDone / cTotal) * 100) : 0;
+    const isHere = currentCounty?.id === c.id;
     return `
       <div>
         <div class="county-row-top">
-          <span>${escapeHtml(area)}</span>
-          <span style="color:var(--text-muted);font-family:var(--font-mono);font-size:11.5px;">${aDone} / ${aRoads.length}</span>
+          <span>${escapeHtml(c.name)}${isHere ? ' <em style="color:var(--accent-blue);font-style:normal;font-size:10.5px;">· Here</em>' : ''}</span>
+          <span style="color:var(--text-muted);font-family:var(--font-mono);font-size:11.5px;">${cDone.toLocaleString()} / ${cTotal.toLocaleString()}</span>
         </div>
-        <div class="county-bar"><div class="county-bar-fill" style="width:${aPct}%"></div></div>
+        <div class="county-bar"><div class="county-bar-fill" style="width:${cPct}%"></div></div>
       </div>`;
   }).join('');
 
@@ -3190,10 +3279,10 @@ function renderStatsTab(body) {
         <div class="ring-center">${pct}%</div>
       </div>
       <div class="hero-stats-text">
-        <h3>${done} roads walked</h3>
-        <p>${remaining} left across Ballymena, Broughshane &amp; Ahoghill.</p>
+        <h3>${done.toLocaleString()} roads walked</h3>
+        <p>${remaining.toLocaleString()} left across all 6 counties of Northern Ireland.</p>
         <p style="margin-top:5px;color:#fca5a5;font-size:11.5px;font-weight:600;">
-          ${lvl.isMax ? 'Max Level 30 Achieved!' : `${lvl.xpNeededForNext.toLocaleString()} XP needed for Level ${lvl.level + 1}`}
+          ${lvl.isMax ? `Max Level ${MAX_LEVEL} Achieved!` : `${lvl.xpNeededForNext.toLocaleString()} XP needed for Level ${lvl.level + 1}`}
         </p>
       </div>
     </div>
@@ -3222,7 +3311,7 @@ function renderStatsTab(body) {
       <div>
         <div class="challenge-kicker">Daily Street Challenge · +100 Bonus XP</div>
         <div class="challenge-name">${escapeHtml(challengeRoad.name)}</div>
-        <div class="challenge-sub">${state.dailyChallengeDone ? 'Completed today ✓' : `${escapeHtml(challengeRoad.area)} · ${escapeHtml(formatDist(challengeRoad.lengthKm))}`}</div>
+        <div class="challenge-sub">${state.dailyChallengeDone ? 'Completed today ✓' : `${escapeHtml(challengeRoad.county || challengeRoad.area)} · ${escapeHtml(formatDist(challengeRoad.lengthKm))}`}</div>
       </div>
       ${state.dailyChallengeDone ? '' : `
       <div class="challenge-actions">
@@ -3235,7 +3324,7 @@ function renderStatsTab(body) {
       <div>
         <div class="challenge-kicker">🎲 Road Roulette · Next Adventure</div>
         <div class="challenge-name">Random Unexplored Street</div>
-        <div class="challenge-sub">Pin a surprise road to walk next in Ballymena, Ahoghill or Broughshane</div>
+        <div class="challenge-sub">Pin a surprise road to walk next in ${escapeHtml(currentCounty?.name || 'Northern Ireland')}</div>
       </div>
       <button class="mini-btn accent" id="roulette-btn" type="button">Spin</button>
     </div>
@@ -3247,14 +3336,14 @@ function renderStatsTab(body) {
         <div class="quest-row">
           <div style="min-width:0;">
             <div class="quest-name">${escapeHtml(road.name)}</div>
-            <div class="quest-meta">${escapeHtml(road.area)} · ${escapeHtml(formatDist(dKm))} ${escapeHtml(dir)}</div>
+            <div class="quest-meta">${escapeHtml(road.county || road.area)} · ${escapeHtml(formatDist(dKm))} ${escapeHtml(dir)}</div>
           </div>
           <button class="mini-btn accent" data-guide-quest="${escapeHtml(road.id)}" type="button">Target</button>
         </div>`).join('')}
     </div>` : ''}
 
-    <div class="section-heading">Areas Progress · ${escapeHtml(roadSourceLabel)}</div>
-    <div class="county-list">${areaRows}</div>
+    <div class="section-heading">Northern Ireland Counties · ${total.toLocaleString()} Roads</div>
+    <div class="county-list">${countyRows}</div>
   `;
 
   const guideDailyBtn = body.querySelector('#guide-daily-btn');

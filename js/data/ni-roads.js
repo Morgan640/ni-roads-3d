@@ -1023,6 +1023,761 @@ export const LOCAL_LANDMARKS = [
     lng: -8.09135,
     xp: 250,
     fact: 'World-famous fine parian china pottery crafted beside the River Erne since 1857.'
+  },
+
+  // ── MORE COUNTY ANTRIM LANDMARKS & SHOPS ──────────────────────────────────
+  {
+    id: 'belfast-castle',
+    name: 'Belfast Castle & Cave Hill',
+    area: 'County Antrim',
+    lat: 54.64272,
+    lng: -5.94228,
+    xp: 290,
+    fact: 'Scottish baronial castle perched on the slopes of Cave Hill overlooking Belfast Lough.'
+  },
+  {
+    id: 'ulster-museum-botanic',
+    name: 'Ulster Museum & Botanic Gardens',
+    area: 'County Antrim',
+    lat: 54.58215,
+    lng: -5.93520,
+    xp: 280,
+    fact: 'Northern Ireland’s national museum set inside Victorian Botanic Gardens and the Palm House.'
+  },
+  {
+    id: 'crumlin-road-gaol',
+    name: 'Crumlin Road Gaol',
+    area: 'County Antrim',
+    lat: 54.60880,
+    lng: -5.94270,
+    xp: 260,
+    fact: 'Historic 19th-century Victorian prison in North Belfast with underground tunnel to the Courthouse.'
+  },
+  {
+    id: 'shop-abbey-centre',
+    name: 'Abbey Centre Newtownabbey',
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.66480,
+    lng: -5.91540,
+    xp: 160,
+    fact: 'Major North Belfast & Newtownabbey shopping destination on Longwood Road.'
+  },
+  {
+    id: 'shop-bow-street-mall',
+    name: 'Bow Street Mall Lisburn',
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.51120,
+    lng: -6.04680,
+    xp: 170,
+    fact: 'Lisburn’s flagship indoor shopping mall right off Bow Street.'
+  },
+  {
+    id: 'lisburn-castle-gardens',
+    name: 'Lisburn Castle Gardens & Linen Centre',
+    area: 'County Antrim',
+    lat: 54.51310,
+    lng: -6.03890,
+    xp: 220,
+    fact: 'Restored 17th-century terraced gardens overlooking the River Lagan beside the Irish Linen Centre.'
+  },
+  {
+    id: 'antrim-castle-gardens',
+    name: 'Antrim Castle Gardens & Clotworthy House',
+    area: 'County Antrim',
+    lat: 54.71860,
+    lng: -6.22480,
+    xp: 250,
+    fact: 'Four centuries of formal canals, parterre gardens, and woodland walks along the Six Mile Water.'
+  },
+  {
+    id: 'shop-junction-antrim',
+    name: 'The Junction Retail Park Antrim',
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.73240,
+    lng: -6.23890,
+    xp: 160,
+    fact: 'Large outlet shopping & leisure park on the northern edge of Antrim town.'
+  },
+  {
+    id: 'randalstown-viaduct',
+    name: 'Randalstown Viaduct & World of Owls',
+    area: 'County Antrim',
+    lat: 54.75010,
+    lng: -6.31680,
+    xp: 210,
+    fact: 'Soaring stone railway viaduct framing the River Maine beside Shane’s Castle estate.'
+  },
+  {
+    id: 'larne-harbour-promenade',
+    name: 'Larne Harbour & Chaine Memorial Tower',
+    area: 'County Antrim',
+    lat: 54.85350,
+    lng: -5.80040,
+    xp: 230,
+    fact: 'Iconic Irish round-tower lighthouse guarding the entrance to Larne Lough.'
+  },
+  {
+    id: 'shop-larne-main-street',
+    name: 'Laharna Retail Park & Larne Shops',
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.85050,
+    lng: -5.81780,
+    xp: 140,
+    fact: 'East Antrim coastal town shopping hub along Main Street and Laharna.'
+  },
+  {
+    id: 'whitehead-blackhead-path',
+    name: 'Whitehead Promenade & Blackhead Path',
+    area: 'County Antrim',
+    lat: 54.75450,
+    lng: -5.70680,
+    xp: 260,
+    fact: 'Colourful Victorian seaside promenade leading to the dramatic Blackhead cliff lighthouse.'
+  },
+  {
+    id: 'ballyclare-sixmilewater',
+    name: 'Ballyclare Sixmilewater Park',
+    area: 'County Antrim',
+    lat: 54.74980,
+    lng: -5.99960,
+    xp: 180,
+    fact: 'Leafy riverside park in the heart of Ballyclare beside the historic May Fair square.'
+  },
+  {
+    id: 'ballycastle-harbour',
+    name: 'Ballycastle Harbour & Seafront',
+    area: 'County Antrim',
+    lat: 55.20690,
+    lng: -6.24060,
+    xp: 270,
+    fact: 'North Coast harbour famed for the Ould Lammas Fair and ferries to Rathlin Island.'
+  },
+  {
+    id: 'rathlin-west-light',
+    name: 'Rathlin Island Harbour',
+    area: 'County Antrim',
+    lat: 55.29180,
+    lng: -6.19720,
+    xp: 360,
+    fact: 'Northern Ireland’s only inhabited offshore island, famous for puffins and upside-down lighthouse.'
+  },
+  {
+    id: 'cushendall-curfew-tower',
+    name: 'Cushendall Curfew Tower',
+    area: 'County Antrim',
+    lat: 55.07850,
+    lng: -6.06280,
+    xp: 240,
+    fact: 'Distinctive 1817 sandstone tower at the crossroads of the Glens of Antrim.'
+  },
+  {
+    id: 'cushendun-caves',
+    name: 'Cushendun Village & Caves',
+    area: 'County Antrim',
+    lat: 55.12590,
+    lng: -6.04220,
+    xp: 270,
+    fact: 'Cornish-style coastal conservation village with 400-million-year-old sea caves.'
+  },
+  {
+    id: 'dark-hedges',
+    name: 'The Dark Hedges (Bregagh Road)',
+    area: 'County Antrim',
+    lat: 55.13440,
+    lng: -6.38060,
+    xp: 310,
+    fact: 'Atmospheric 18th-century avenue of intertwined beech trees near Armoy.'
+  },
+  {
+    id: 'crumlin-glen',
+    name: 'Crumlin Glen & Main Street',
+    area: 'County Antrim',
+    lat: 54.61980,
+    lng: -6.21340,
+    xp: 180,
+    fact: 'Wooded waterfall glen just outside Crumlin village near Lough Neagh.'
+  },
+  {
+    id: 'shop-sprucefield',
+    name: 'Sprucefield Retail Park',
+    area: 'County Antrim',
+    kind: 'shop',
+    lat: 54.49260,
+    lng: -6.04340,
+    xp: 160,
+    fact: 'Major M1 retail hub on the southern edge of Lisburn.'
+  },
+
+  // ── MORE COUNTY DOWN LANDMARKS & SHOPS ────────────────────────────────────
+  {
+    id: 'holywood-maypole',
+    name: 'Holywood Maypole & High Street',
+    area: 'County Down',
+    lat: 54.64010,
+    lng: -5.83420,
+    xp: 210,
+    fact: 'Ireland’s only permanent maypole standing at the centre of seaside Holywood.'
+  },
+  {
+    id: 'ulster-folk-museum',
+    name: 'Ulster Folk & Transport Museum',
+    area: 'County Down',
+    lat: 54.65120,
+    lng: -5.79850,
+    xp: 290,
+    fact: 'Living-history village and Ireland’s largest transport museum at Cultra.'
+  },
+  {
+    id: 'shop-ards-shopping',
+    name: 'Ards Shopping Centre (Newtownards)',
+    area: 'County Down',
+    kind: 'shop',
+    lat: 54.58820,
+    lng: -5.70240,
+    xp: 160,
+    fact: 'Busy Newtownards indoor shopping centre on Circular Road.'
+  },
+  {
+    id: 'donaghadee-lighthouse',
+    name: 'Donaghadee Harbour & Lighthouse',
+    area: 'County Down',
+    lat: 54.64480,
+    lng: -5.53180,
+    xp: 250,
+    fact: 'Historic 1836 harbour lighthouse looking across the North Channel to Scotland.'
+  },
+  {
+    id: 'portaferry-exploris',
+    name: 'Portaferry Marina & Exploris Aquarium',
+    area: 'County Down',
+    lat: 54.37920,
+    lng: -5.54580,
+    xp: 260,
+    fact: 'Ferry town at the tip of the Ards Peninsula beside Northern Ireland’s only aquarium.'
+  },
+  {
+    id: 'strangford-village',
+    name: 'Strangford Harbour & Castle',
+    area: 'County Down',
+    lat: 54.37280,
+    lng: -5.55540,
+    xp: 240,
+    fact: 'Picturesque Lecale harbour opposite Portaferry at the Narrows of Strangford Lough.'
+  },
+  {
+    id: 'castle-ward',
+    name: 'Castle Ward Estate',
+    area: 'County Down',
+    lat: 54.37360,
+    lng: -5.58180,
+    xp: 290,
+    fact: '18th-century gothic-classical mansion and walled demesne overlooking Strangford Lough.'
+  },
+  {
+    id: 'comber-square',
+    name: 'Comber Square & Greenway Hub',
+    area: 'County Down',
+    lat: 54.54940,
+    lng: -5.74450,
+    xp: 190,
+    fact: 'Market town famed for Comber Earlies potatoes and the scenic Comber Greenway.'
+  },
+  {
+    id: 'rowallane-garden',
+    name: 'Rowallane Garden (Saintfield)',
+    area: 'County Down',
+    lat: 54.44880,
+    lng: -5.84040,
+    xp: 240,
+    fact: 'National Trust woodland & walled gardens bursting with rare spring rhododendrons.'
+  },
+  {
+    id: 'ballynahinch-square',
+    name: 'Ballynahinch Market Square',
+    area: 'County Down',
+    lat: 54.40180,
+    lng: -5.89720,
+    xp: 170,
+    fact: 'Historic Mid-Down market town on the gateway road to the Mountains of Mourne.'
+  },
+  {
+    id: 'tollymore-forest',
+    name: 'Tollymore Forest Park',
+    area: 'County Down',
+    lat: 54.22480,
+    lng: -5.93250,
+    xp: 310,
+    fact: 'Northern Ireland’s first state forest park with Gothic follies and Shimna River stepping stones.'
+  },
+  {
+    id: 'castlewellan-peace-maze',
+    name: 'Castlewellan Forest Park & Peace Maze',
+    area: 'County Down',
+    lat: 54.25840,
+    lng: -5.95620,
+    xp: 290,
+    fact: 'Victorian castle, lake loop, and one of the world’s largest permanent hedge mazes.'
+  },
+  {
+    id: 'silent-valley',
+    name: 'Silent Valley Mountain Park',
+    area: 'County Down',
+    lat: 54.13280,
+    lng: -5.99360,
+    xp: 330,
+    fact: 'Dramatic mountain reservoir ringed by the granite peaks of the Mournes and Mourne Wall.'
+  },
+  {
+    id: 'kilkeel-harbour',
+    name: 'Kilkeel Harbour & Kingdom of Mourne',
+    area: 'County Down',
+    lat: 54.05880,
+    lng: -5.99850,
+    xp: 230,
+    fact: 'Northern Ireland’s largest fishing port nestled beneath the southern Mourne slopes.'
+  },
+  {
+    id: 'rostrevor-kilbroney',
+    name: 'Kilbroney Park & Cloughmore Stone',
+    area: 'County Down',
+    lat: 54.10160,
+    lng: -6.18820,
+    xp: 280,
+    fact: 'Narnia-inspired woodland trails above Carlingford Lough leading to the giant glacial boulder.'
+  },
+  {
+    id: 'warrenpoint-promenade',
+    name: 'Warrenpoint Seafront & Bandstand',
+    area: 'County Down',
+    lat: 54.09820,
+    lng: -6.25480,
+    xp: 220,
+    fact: 'Edwardian coastal promenade with views across Carlingford Lough to the Cooley Mountains.'
+  },
+  {
+    id: 'shop-boulevard-banbridge',
+    name: 'The Boulevard Outlet (Banbridge)',
+    area: 'County Down',
+    kind: 'shop',
+    lat: 54.33150,
+    lng: -6.27120,
+    xp: 170,
+    fact: 'Open-air designer outlet village and Game of Thrones Studio Tour hub on the A1.'
+  },
+  {
+    id: 'dromore-cathedral',
+    name: 'Dromore Cathedral & Mound',
+    area: 'County Down',
+    lat: 54.41480,
+    lng: -6.15080,
+    xp: 200,
+    fact: 'Historic Lagan Valley town crowned by a well-preserved Norman motte-and-bailey.'
+  },
+  {
+    id: 'shop-forestside-belfast',
+    name: 'Forestside Shopping Centre',
+    area: 'County Down',
+    kind: 'shop',
+    lat: 54.56560,
+    lng: -5.90820,
+    xp: 160,
+    fact: 'Popular South/East Belfast shopping centre on Upper Galwally.'
+  },
+  {
+    id: 'stormont-estate',
+    name: 'Stormont Parliament Buildings & Estate',
+    area: 'County Down',
+    lat: 54.60480,
+    lng: -5.83220,
+    xp: 300,
+    fact: 'Grand neoclassical Parliament Buildings approached by the mile-long Prince of Wales Avenue.'
+  },
+
+  // ── MORE COUNTY LONDONDERRY LANDMARKS & SHOPS ─────────────────────────────
+  {
+    id: 'ebrington-square',
+    name: 'Ebrington Square (Waterside)',
+    area: 'County Londonderry',
+    lat: 54.99790,
+    lng: -7.30920,
+    xp: 230,
+    fact: 'Reimagined former parade ground overlooking the River Foyle and Peace Bridge.'
+  },
+  {
+    id: 'st-columbs-park',
+    name: "St Columb's Park (Derry)",
+    area: 'County Londonderry',
+    lat: 54.99850,
+    lng: -7.29950,
+    xp: 200,
+    fact: 'Historic 70-acre riverside park on the Waterside with manor house and woodland trails.'
+  },
+  {
+    id: 'shop-crescent-link',
+    name: 'Crescent Link Retail Park',
+    area: 'County Londonderry',
+    kind: 'shop',
+    lat: 55.00460,
+    lng: -7.28120,
+    xp: 150,
+    fact: 'Major Waterside retail park on the eastern approach to Derry~Londonderry.'
+  },
+  {
+    id: 'ness-country-park',
+    name: 'Ness Country Park & Waterfall',
+    area: 'County Londonderry',
+    lat: 54.92250,
+    lng: -7.17240,
+    xp: 250,
+    fact: '55 hectares of wooded gorge and one of Northern Ireland’s highest waterfalls.'
+  },
+  {
+    id: 'benone-strand',
+    name: 'Benone Strand & Binevenagh',
+    area: 'County Londonderry',
+    lat: 55.16420,
+    lng: -6.88540,
+    xp: 300,
+    fact: 'Seven miles of golden Atlantic beach backed by the towering basalt cliffs of Binevenagh.'
+  },
+  {
+    id: 'castlerock-beach',
+    name: 'Castlerock Beach & Promenade',
+    area: 'County Londonderry',
+    lat: 55.16690,
+    lng: -6.78640,
+    xp: 220,
+    fact: 'Scenic railway-side coastal village between the River Bann estuary and Downhill.'
+  },
+  {
+    id: 'shop-riverside-coleraine',
+    name: 'Riverside Retail Park Coleraine',
+    area: 'County Londonderry',
+    kind: 'shop',
+    lat: 55.12580,
+    lng: -6.68060,
+    xp: 150,
+    fact: 'Causeway Coast shopping park beside the River Bann in Coleraine.'
+  },
+  {
+    id: 'garvagh-forest',
+    name: 'Garvagh Forest & Pyramid',
+    area: 'County Londonderry',
+    lat: 54.98220,
+    lng: -6.67880,
+    xp: 220,
+    fact: 'Peaceful woodland trails hiding a quirky 19th-century stone pyramid.'
+  },
+  {
+    id: 'kilrea-bann-bridge',
+    name: 'Kilrea Diamond & River Bann',
+    area: 'County Londonderry',
+    lat: 54.94880,
+    lng: -6.55780,
+    xp: 180,
+    fact: 'Historic Lower Bann market village known for angling and country walks.'
+  },
+  {
+    id: 'maghera-old-church',
+    name: 'Maghera Old Church & Walled Garden',
+    area: 'County Londonderry',
+    lat: 54.84420,
+    lng: -6.67450,
+    xp: 210,
+    fact: 'Early Christian stone church ruins featuring a famous 10th-century carved lintel.'
+  },
+  {
+    id: 'draperstown-sperrins',
+    name: 'Draperstown & Sperrins Gateway',
+    area: 'County Londonderry',
+    lat: 54.79240,
+    lng: -6.78120,
+    xp: 210,
+    fact: 'Planned Georgian village nestled beneath Slieve Gallion in the Sperrin foothills.'
+  },
+  {
+    id: 'dungiven-priory',
+    name: 'Dungiven Priory',
+    area: 'County Londonderry',
+    lat: 54.92250,
+    lng: -6.91820,
+    xp: 240,
+    fact: '12th-century Augustinian priory ruins above the River Roe housing the O’Cahan tomb.'
+  },
+
+  // ── MORE COUNTY ARMAGH LANDMARKS & SHOPS ──────────────────────────────────
+  {
+    id: 'the-mall-armagh',
+    name: 'The Mall & Armagh County Museum',
+    area: 'County Armagh',
+    lat: 54.34840,
+    lng: -6.65120,
+    xp: 220,
+    fact: 'Georgian tree-lined cricket green and Ireland’s oldest county museum.'
+  },
+  {
+    id: 'oxford-island',
+    name: 'Oxford Island & Lough Neagh Discovery Centre',
+    area: 'County Armagh',
+    lat: 54.49680,
+    lng: -6.38220,
+    xp: 270,
+    fact: 'National Nature Reserve peninsula jutting into the southern shore of Lough Neagh.'
+  },
+  {
+    id: 'lurgan-park',
+    name: 'Lurgan Park & Brownlow House',
+    area: 'County Armagh',
+    lat: 54.46280,
+    lng: -6.32640,
+    xp: 220,
+    fact: 'Northern Ireland’s largest urban park with a 50-acre lake and Elizabethan-style mansion.'
+  },
+  {
+    id: 'shop-high-street-mall-portadown',
+    name: 'High Street Mall Portadown',
+    area: 'County Armagh',
+    kind: 'shop',
+    lat: 54.42220,
+    lng: -6.44460,
+    xp: 150,
+    fact: 'Central Portadown shopping centre right beside the River Bann.'
+  },
+  {
+    id: 'peatlands-park',
+    name: 'Peatlands Park',
+    area: 'County Armagh',
+    lat: 54.48760,
+    lng: -6.61520,
+    xp: 240,
+    fact: 'Unique bogland boardwalks, orchard wildlife trails, and narrow-gauge heritage railway.'
+  },
+  {
+    id: 'tandragee-castle',
+    name: 'Tandragee Castle & Tayto Village',
+    area: 'County Armagh',
+    lat: 54.35540,
+    lng: -6.41620,
+    xp: 240,
+    fact: '19th-century hilltop castle famously home to the Tayto crisp factory.'
+  },
+  {
+    id: 'gosford-forest-park',
+    name: 'Gosford Forest Park (Markethill)',
+    area: 'County Armagh',
+    lat: 54.30160,
+    lng: -6.51740,
+    xp: 280,
+    fact: '240 hectares of woodland trails, red deer herd, and dramatic mock-Norman Gosford Castle.'
+  },
+  {
+    id: 'bessbrook-model-village',
+    name: 'Bessbrook Pond & Model Village',
+    area: 'County Armagh',
+    lat: 54.19720,
+    lng: -6.39580,
+    xp: 200,
+    fact: 'Historic Quaker-founded linen model village set beside a scenic mill pond.'
+  },
+  {
+    id: 'crossmaglen-square',
+    name: 'Crossmaglen Cardinal Ó Fiaich Square',
+    area: 'County Armagh',
+    lat: 54.07850,
+    lng: -6.60940,
+    xp: 190,
+    fact: 'South Armagh’s lively market town square in the heart of the Ring of Gullion.'
+  },
+
+  // ── MORE COUNTY TYRONE LANDMARKS & SHOPS ──────────────────────────────────
+  {
+    id: 'gortin-glen-forest',
+    name: 'Gortin Glen Forest Park',
+    area: 'County Tyrone',
+    lat: 54.66120,
+    lng: -7.24650,
+    xp: 280,
+    fact: 'Scenic Sperrin forest drive, mountain-bike trails, and Sika deer enclosures.'
+  },
+  {
+    id: 'om-dark-sky-davagh',
+    name: 'OM Dark Sky Park & Davagh Forest',
+    area: 'County Tyrone',
+    lat: 54.72540,
+    lng: -6.88520,
+    xp: 310,
+    fact: 'Northern Ireland’s first official International Dark Sky Park & Observatory.'
+  },
+  {
+    id: 'cookstown-burnavon',
+    name: 'Cookstown Wide Street & Burnavon',
+    area: 'County Tyrone',
+    lat: 54.64420,
+    lng: -6.74580,
+    xp: 190,
+    fact: 'Famous for having the widest and longest main street in Ireland.'
+  },
+  {
+    id: 'wellbrook-beetling-mill',
+    name: 'Wellbrook Beetling Mill',
+    area: 'County Tyrone',
+    lat: 54.65160,
+    lng: -6.81720,
+    xp: 230,
+    fact: 'Water-powered 18th-century linen beetling mill in a leafy Ballinderry River glen.'
+  },
+  {
+    id: 'strabane-alley-theatre',
+    name: 'Strabane Alley Theatre & Town Centre',
+    area: 'County Tyrone',
+    lat: 54.82860,
+    lng: -7.46640,
+    xp: 200,
+    fact: 'Historic West Tyrone town where the Mourne and Finn rivers join to form the Foyle.'
+  },
+  {
+    id: 'shop-asda-strabane',
+    name: 'Strabane Retail Park',
+    area: 'County Tyrone',
+    kind: 'shop',
+    lat: 54.82140,
+    lng: -7.47520,
+    xp: 140,
+    fact: 'West Tyrone riverside shopping hub along Branch Road.'
+  },
+  {
+    id: 'castlederg-castle',
+    name: 'Castlederg Castle & River Derg',
+    area: 'County Tyrone',
+    lat: 54.70760,
+    lng: -7.59340,
+    xp: 210,
+    fact: '17th-century plantation castle ruins overlooking the winding River Derg.'
+  },
+  {
+    id: 'parkanaur-forest',
+    name: 'Parkanaur Forest Park',
+    area: 'County Tyrone',
+    lat: 54.48640,
+    lng: -6.85480,
+    xp: 240,
+    fact: 'Woodland estate near Castlecaulfield famous for its rare herd of white fallow deer.'
+  },
+  {
+    id: 'moy-village-square',
+    name: 'The Moy Georgian Square',
+    area: 'County Tyrone',
+    lat: 54.44520,
+    lng: -6.69380,
+    xp: 200,
+    fact: 'Tree-lined Italian-inspired village square on the banks of the River Blackwater.'
+  },
+  {
+    id: 'coalisland-canal',
+    name: 'Coalisland Canal Basin & Heritage Centre',
+    area: 'County Tyrone',
+    lat: 54.54260,
+    lng: -6.69940,
+    xp: 190,
+    fact: 'Historic 18th-century inland canal basin built to transport Tyrone coal to Lough Neagh.'
+  },
+  {
+    id: 'shop-oaks-dungannon',
+    name: 'The Oaks Centre Dungannon',
+    area: 'County Tyrone',
+    kind: 'shop',
+    lat: 54.50420,
+    lng: -6.77450,
+    xp: 150,
+    fact: 'South Tyrone retail & community shopping centre on Oaks Road.'
+  },
+
+  // ── MORE COUNTY FERMANAGH LANDMARKS & SHOPS ───────────────────────────────
+  {
+    id: 'castle-coole',
+    name: 'Castle Coole Estate',
+    area: 'County Fermanagh',
+    lat: 54.33640,
+    lng: -7.60320,
+    xp: 280,
+    fact: 'Magnificent 18th-century neoclassical mansion surrounded by lakeside woodland walks.'
+  },
+  {
+    id: 'devenish-island-jetty',
+    name: 'Trory Jetty & Devenish Island View',
+    area: 'County Fermanagh',
+    lat: 54.37120,
+    lng: -7.64840,
+    xp: 270,
+    fact: 'Ferry departure point to the 6th-century monastic round tower of Devenish Island.'
+  },
+  {
+    id: 'castle-archdale',
+    name: 'Castle Archdale Country Park',
+    area: 'County Fermanagh',
+    lat: 54.47740,
+    lng: -7.71760,
+    xp: 290,
+    fact: 'Lakeside country park on Lower Lough Erne with WWII flying-boat heritage and marina.'
+  },
+  {
+    id: 'lough-navar-cliffs',
+    name: 'Lough Navar Cliffs of Magho Viewpoint',
+    area: 'County Fermanagh',
+    lat: 54.45520,
+    lng: -7.89860,
+    xp: 340,
+    fact: 'Breathtaking 300-metre cliff panoramic view across Lower Lough Erne to Donegal Bay.'
+  },
+  {
+    id: 'crom-estate',
+    name: 'Crom Estate (Upper Lough Erne)',
+    area: 'County Fermanagh',
+    lat: 54.16720,
+    lng: -7.44680,
+    xp: 290,
+    fact: '2,000-acre conservation estate of ancient oak woods, ruined castle, and tranquil islands.'
+  },
+  {
+    id: 'irvinestown-clock',
+    name: 'Irvinestown Main Street & Necarne',
+    area: 'County Fermanagh',
+    lat: 54.47340,
+    lng: -7.63480,
+    xp: 180,
+    fact: 'Gateway market town to Lower Lough Erne and historic Necarne Castle woodland.'
+  },
+  {
+    id: 'lisnaskea-corn-market',
+    name: 'Lisnaskea Main Street & Castle Balfour',
+    area: 'County Fermanagh',
+    lat: 54.25280,
+    lng: -7.44360,
+    xp: 190,
+    fact: 'Second-largest town in Fermanagh beside the 17th-century ruins of Castle Balfour.'
+  },
+  {
+    id: 'kesh-marina',
+    name: 'Kesh Village & Lough Erne Marina',
+    area: 'County Fermanagh',
+    lat: 54.53180,
+    lng: -7.71020,
+    xp: 200,
+    fact: 'Charming North Fermanagh lakeside village popular for boating and shoreline walks.'
+  },
+  {
+    id: 'shop-belcoo-village',
+    name: 'Belcoo Village & Lough Macnean Shops',
+    area: 'County Fermanagh',
+    kind: 'shop',
+    lat: 54.29420,
+    lng: -7.88250,
+    xp: 170,
+    fact: 'Picturesque border village nestled between Upper and Lower Lough Macnean.'
   }
 ];
 
@@ -1168,7 +1923,9 @@ export const ACHIEVEMENTS = [
   { id: 'lm-15', title: 'Ulster Archivist', desc: 'Reveal 15 landmarks.', target: 15, metric: 'landmarks', xp: 950 },
   { id: 'lm-25', title: 'Province Sightseer', desc: 'Discover 25 landmarks & shops across Northern Ireland.', target: 25, metric: 'landmarks', xp: 1800 },
   { id: 'lm-45', title: 'Grand Heritage Master', desc: 'Discover 45 landmarks & shops across all six counties.', target: 45, metric: 'landmarks', xp: 3800 },
-  { id: 'lm-all', title: 'Every NI Landmark Found', desc: 'Discover all 70 landmarks & shops across Northern Ireland!', target: 70, metric: 'landmarks', xp: 8500 },
+  { id: 'lm-75', title: 'Half-Province Explorer', desc: 'Discover 75 landmarks & shops across Northern Ireland.', target: 75, metric: 'landmarks', xp: 6500 },
+  { id: 'lm-110', title: 'Ulster Landmark Legend', desc: 'Discover 110 landmarks & shops across all six counties.', target: 110, metric: 'landmarks', xp: 10500 },
+  { id: 'lm-all', title: 'Every NI Landmark Found', desc: 'Discover all 151 landmarks & shops across Northern Ireland!', target: 151, metric: 'landmarks', xp: 16000 },
 
   // Streaks, Daily Challenges, Wardrobe Gear, Weather & Features (11)
   { id: 'daily-1', title: 'Daily Challenger', desc: 'Complete a Daily Street Challenge.', target: 1, metric: 'dailyDone', xp: 200 },
