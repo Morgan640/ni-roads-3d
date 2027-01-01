@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v23';
+const CACHE_NAME = 'ni-roads-v24';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
@@ -20,6 +20,8 @@ const STATIC_ASSETS = [
   './js/storage.js',
   './js/data/ni-roads.js',
   './js/data/wardrobe.js',
+  './js/data/pets.js',
+  './js/data/counties.js',
   './js/data/antrim-roads.json',
   './assets/icon-192.png',
   './assets/icon-512.png',

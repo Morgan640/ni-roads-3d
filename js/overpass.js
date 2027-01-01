@@ -1,14 +1,19 @@
 /**
- * Overpass API loader for ALL real roads/streets in Ballymena, Broughshane & Ahoghill.
- * - Fetches live from OpenStreetMap Overpass API (with mirror fallbacks).
- * - Merges split OSM ways sharing the same (name, area) into one clean trackable road.
- * - Caches the full road set in localStorage so future launches are instant & offline-ready.
+ * Overpass API & IndexedDB Road Loader for ALL 6 Counties of Northern Ireland.
+ * - Fetches ALL walkable & drivable roads including cul-de-sacs, housing estates,
+ *   closes, courts, living streets, lanes, and arterial roads.
+ * - Tags every road with its Northern Ireland county (Antrim, Londonderry, Down,
+ *   Armagh, Tyrone, Fermanagh) so the top-left HUD updates dynamically as you travel!
+ * - Persists downloaded counties in IndexedDB so playing offline uses minimal battery.
  */
 
 import { classifyArea } from './data/ni-roads.js';
+import { NI_COUNTIES, findCountyById, detectNICounty } from './data/counties.js';
 
 const ROADS_CACHE_KEY = 'ballymena_osm_roads_v3';
-const CACHE_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 14; // 14 days
+const IDB_NAME = 'ni_roads_offline_db_v1';
+const IDB_STORE = 'county_roads';
+const CACHE_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 21; // 21 days
 
 const OVERPASS_ENDPOINTS = [
   'https://overpass.kumi.systems/api/interpreter',
@@ -16,9 +21,8 @@ const OVERPASS_ENDPOINTS = [
   'https://overpass-api.de/api/interpreter'
 ];
 
-// Wide bbox covering ALL Ballymena estates (Ballee, Ballykeel, Dunclug, Harryville, Galgorm),
-// Ahoghill & Gracehill, Broughshane & outskirts, Cullybackey, and Kells & Connor
-const BBOX = '54.7850,-6.4600,54.9350,-6.1100';
+// Default starter bbox around Ballymena, Broughshane, Ahoghill, Cullybackey & Kells
+const LOCAL_BBOX = [54.7850, -6.4600, 54.9350, -6.1100];
 
 function haversineKm(a, b) {
   const R = 6371;
@@ -32,7 +36,7 @@ function haversineKm(a, b) {
 }
 
 function slugify(str) {
-  return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return String(str || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 }
 
 function pickCategory(tags) {
@@ -55,6 +59,97 @@ function pickCode(tags, category) {
   if (category === 'pedestrian') return 'WK';
   if (category === 'service') return 'LN';
   return 'ST';
+}
+
+// ── IndexedDB Helpers (large offline storage for all 6 NI counties) ──────────
+function openRoadsDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(IDB_STORE)) {
+        db.createObjectStore(IDB_STORE, { keyPath: 'countyId' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function saveCountyRoadsToDb(countyId, roads) {
+  try {
+    const db = await openRoadsDb();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put({
+        countyId,
+        timestamp: Date.now(),
+        count: roads.length,
+        roads
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
+}
+
+export async function loadAllCachedCountyRoads() {
+  const byId = new Map();
+  const cachedCounties = [];
+  try {
+    const db = await openRoadsDb();
+    if (db) {
+      const records = await new Promise((resolve, reject) => {
+        const tx = db.transaction(IDB_STORE, 'readonly');
+        const req = tx.objectStore(IDB_STORE).getAll();
+        req.onsuccess = () => resolve(req.result || []);
+        req.onerror = () => reject(req.error);
+      });
+      for (const rec of records) {
+        if (!rec || !Array.isArray(rec.roads)) continue;
+        cachedCounties.push(rec.countyId);
+        for (const r of rec.roads) {
+          if (r && r.id && !byId.has(r.id)) {
+            byId.set(r.id, r);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
+  // Also include legacy localStorage cache if present
+  const legacy = loadCachedRoads();
+  if (legacy && Array.isArray(legacy.roads)) {
+    for (const r of legacy.roads) {
+      if (r && r.id && !byId.has(r.id)) {
+        byId.set(r.id, r);
+      }
+    }
+  }
+
+  return {
+    roads: Array.from(byId.values()),
+    cachedCounties
+  };
+}
+
+export async function clearAllCachedCountyRoads() {
+  clearCachedRoads();
+  try {
+    const db = await openRoadsDb();
+    if (!db) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (_) {}
 }
 
 export function loadCachedRoads() {
@@ -80,17 +175,15 @@ export function clearCachedRoads() {
   } catch (_) {}
 }
 
-/** Convert raw Overpass JSON elements into grouped, clean road objects */
-function processOverpassElements(elements) {
+/** Convert raw Overpass JSON elements into grouped, clean road objects (incl. cul-de-sacs & housing estates!) */
+function processOverpassElements(elements, fallbackCountyName = null) {
   const groups = new Map();
 
   for (const el of elements) {
     if (el.type !== 'way' || !el.geometry || el.geometry.length < 2) continue;
     const tags = el.tags || {};
-    const name = String(tags.name || '').trim().slice(0, 120);
-    if (!name) continue;
 
-    // Skip private driveways & car park aisles, keep all named estate streets & lanes
+    // Skip private driveways & car park aisles, keep all estate streets, cul-de-sacs & lanes
     if (tags.service === 'parking_aisle' || tags.service === 'driveway') continue;
     if (tags.access === 'private' && tags.highway === 'service') continue;
 
@@ -103,16 +196,31 @@ function processOverpassElements(elements) {
     if (coords.length < 2) continue;
 
     const mid = coords[Math.floor(coords.length / 2)];
-    const area = classifyArea(mid[0], mid[1]);
-    const key = `${area}::${name.toLowerCase()}`;
+    const countyObj = detectNICounty(mid[0], mid[1]);
+    const county = fallbackCountyName || countyObj.name;
+    const localArea = countyObj.id === 'antrim' ? classifyArea(mid[0], mid[1]) : countyObj.shortName;
+
+    let name = String(tags.name || '').trim().slice(0, 120);
+    if (!name) {
+      // Capture unnamed residential cul-de-sacs & estate spurs so no estate road is missed!
+      if (tags.highway === 'residential' || tags.highway === 'living_street') {
+        const gridTag = `${Math.round(mid[0] * 400)}-${Math.round(mid[1] * 400)}`;
+        name = `${localArea} Close (${gridTag})`;
+      } else {
+        continue;
+      }
+    }
+
+    const key = `${countyObj.id}::${localArea}::${name.toLowerCase()}`;
 
     if (!groups.has(key)) {
       const category = pickCategory(tags);
       groups.set(key, {
-        id: `${slugify(area)}-${slugify(name)}`,
+        id: `${countyObj.id}-${slugify(localArea)}-${slugify(name)}`,
         code: pickCode(tags, category),
         name,
-        area,
+        area: localArea,
+        county,
         category,
         segments: [],
         lengthKm: 0
@@ -137,13 +245,15 @@ function processOverpassElements(elements) {
     roads.push(g);
   }
 
-  roads.sort((a, b) => a.area.localeCompare(b.area) || a.name.localeCompare(b.name));
+  roads.sort((a, b) => a.county.localeCompare(b.county) || a.area.localeCompare(b.area) || a.name.localeCompare(b.name));
   return roads;
 }
 
-async function fetchFromEndpoint(endpoint, body) {
+async function fetchFromEndpoint(endpoint, body, minRoads = 10, fallbackCountyName = null, externalSignal = null) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30000);
+  const onAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), 38000);
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -153,32 +263,92 @@ async function fetchFromEndpoint(endpoint, body) {
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();
-    const roads = processOverpassElements(json.elements || []);
-    if (roads.length < 100) throw new Error('Too few roads returned');
+    const roads = processOverpassElements(json.elements || [], fallbackCountyName);
+    if (roads.length < minRoads) throw new Error('Too few roads returned');
     return roads;
   } finally {
     clearTimeout(timer);
+    externalSignal?.removeEventListener('abort', onAbort);
+  }
+}
+
+function buildOverpassQueryForBbox(bboxStr) {
+  // Captures ALL roads, residential estates, cul-de-sacs, living streets, pedestrian ways & lanes
+  return `
+[out:json][timeout:35];
+(
+  way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|pedestrian|service|road)$"]["name"](${bboxStr});
+  way["highway"~"^(residential|living_street)$"][!"name"](${bboxStr});
+);
+out geom;
+`.trim();
+}
+
+/**
+ * Fetch ALL roads (including cul-de-sacs & housing estates) for a specific Northern Ireland county.
+ */
+export async function fetchRoadsForCounty(countyId, onStatus, signal = null) {
+  const county = findCountyById(countyId);
+  const [s, w, n, e] = county.bbox;
+  const bboxStr = `${s.toFixed(4)},${w.toFixed(4)},${n.toFixed(4)},${e.toFixed(4)}`;
+  const body = `data=${encodeURIComponent(buildOverpassQueryForBbox(bboxStr))}`;
+  onStatus?.(`Downloading ${county.name} roads & estates…`);
+
+  try {
+    const roads = await Promise.any(
+      OVERPASS_ENDPOINTS.map((ep) => fetchFromEndpoint(ep, body, 40, county.name, signal))
+    );
+    await saveCountyRoadsToDb(county.id, roads);
+    return roads;
+  } catch (err) {
+    console.warn(`Overpass fetch failed for ${county.name}:`, err);
+    return null;
   }
 }
 
 /**
- * Fetch ALL named roads & housing estate streets in Ballymena, Broughshane & Ahoghill.
- * Races all Overpass mirrors in parallel so the fastest one wins immediately.
+ * Download ALL 6 Northern Ireland counties' roads (including cul-de-sacs & estates) into IndexedDB.
+ */
+export async function fetchAllNorthernIrelandRoads(onProgress = () => {}, signal = null) {
+  const allById = new Map();
+  let completedCounties = 0;
+
+  for (const county of NI_COUNTIES) {
+    if (signal?.aborted) break;
+    onProgress({
+      county: county.name,
+      doneCounties: completedCounties,
+      totalCounties: NI_COUNTIES.length
+    });
+    const roads = await fetchRoadsForCounty(county.id, null, signal);
+    if (roads && roads.length) {
+      for (const r of roads) {
+        if (!allById.has(r.id)) allById.set(r.id, r);
+      }
+    }
+    completedCounties += 1;
+    onProgress({
+      county: county.name,
+      doneCounties: completedCounties,
+      totalCounties: NI_COUNTIES.length,
+      totalRoads: allById.size
+    });
+  }
+
+  return Array.from(allById.values());
+}
+
+/**
+ * Fetch ALL local roads & housing estate cul-de-sacs around Ballymena / Antrim.
  */
 export async function fetchAllLocalRoads(onStatus) {
-  const query = `
-[out:json][timeout:35];
-(
-  way["highway"~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|pedestrian|service)$"]["name"](${BBOX});
-);
-out geom;
-`.trim();
-
-  const body = `data=${encodeURIComponent(query)}`;
-  onStatus?.('Loading all Ballymena, Broughshane & Ahoghill streets…');
+  const bboxStr = LOCAL_BBOX.map((n) => n.toFixed(4)).join(',');
+  const body = `data=${encodeURIComponent(buildOverpassQueryForBbox(bboxStr))}`;
+  onStatus?.('Loading all local streets, estates & cul-de-sacs…');
 
   try {
-    const roads = await Promise.any(OVERPASS_ENDPOINTS.map((ep) => fetchFromEndpoint(ep, body)));
+    const roads = await Promise.any(OVERPASS_ENDPOINTS.map((ep) => fetchFromEndpoint(ep, body, 100, 'County Antrim')));
+    await saveCountyRoadsToDb('antrim_local', roads);
     try {
       localStorage.setItem(ROADS_CACHE_KEY, JSON.stringify({
         timestamp: Date.now(),
@@ -195,7 +365,6 @@ out geom;
 
 /**
  * Interpolate evenly spaced sample points (~stepMeters apart) along all segments of a road.
- * Used for super accurate 90% completion tracking with pavement wiggle room!
  */
 export function buildRoadSamples(road, stepMeters = 18) {
   const segments = road.segments && road.segments.length ? road.segments : [road.coords];

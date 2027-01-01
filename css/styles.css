@@ -221,16 +221,18 @@ html, body {
   position: absolute;
   inset: 0;
   transform-origin: 50% 50%;
+  transform-style: preserve-3d;
   transform: rotateZ(var(--map-yaw, 0deg)) translateZ(0);
   backface-visibility: hidden;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
-/* Circular horizon during 3D orbit removes the 45° square corner permanently at 0 extra GPU cost */
-#map-stage.orbit-mode #map-yaw-layer {
-  border-radius: 50%;
-  overflow: hidden;
+#map,
+#map .leaflet-map-pane,
+#map .leaflet-marker-pane,
+#map .leaflet-marker-icon {
+  transform-style: preserve-3d;
 }
 
 #map-stage.tilt-anim-off #map-tilt-layer,
@@ -924,6 +926,22 @@ body.eco-mode .explorer-world-ring {
   font-weight: 700;
   color: var(--text-main);
   letter-spacing: -0.01em;
+  flex-wrap: wrap;
+}
+
+.hud-county-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
 }
 
 .brand-sub-meta {
@@ -4947,18 +4965,22 @@ body.eco-mode .drive-card {
   cursor: not-allowed;
 }
 
-/* ── Upgraded Sculpted 3D Landmark & Shop Pins + Visited State ──────────── */
+/* ── Upgraded Sculpted 3D Upright Landmark & Shop Pins + Visited State ───── */
 .landmark-beacon-svg-wrap {
   position: relative;
-  width: 48px;
-  height: 58px;
+  width: 52px;
+  height: 64px;
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  transform: scale(var(--marker-scale, 1));
-  transform-origin: 50% 100%;
-  transition: transform 0.2s ease, filter 0.25s ease;
-  filter: drop-shadow(0 6px 10px rgba(4, 12, 32, 0.55));
+  transform-style: preserve-3d;
+  transform-origin: 50% 90%;
+  transform:
+    rotateZ(calc(var(--map-yaw, 0deg) * -1))
+    rotateX(calc(var(--map-tilt, 0deg) * -1))
+    scale(var(--marker-scale, 1));
+  transition: filter 0.25s ease;
+  filter: drop-shadow(0 8px 12px rgba(4, 12, 32, 0.58));
 }
 
 .landmark-beacon-svg-wrap.is-ready {
@@ -4966,12 +4988,24 @@ body.eco-mode .drive-card {
 }
 
 .landmark-beacon-svg-wrap.is-visited {
-  filter: drop-shadow(0 4px 8px rgba(245, 158, 11, 0.45));
+  filter: drop-shadow(0 6px 10px rgba(245, 158, 11, 0.5));
 }
 
 @keyframes beaconFloat {
-  0%, 100% { transform: scale(var(--marker-scale, 1)) translateY(0); }
-  50% { transform: scale(var(--marker-scale, 1)) translateY(-4px); }
+  0%, 100% {
+    transform:
+      rotateZ(calc(var(--map-yaw, 0deg) * -1))
+      rotateX(calc(var(--map-tilt, 0deg) * -1))
+      scale(var(--marker-scale, 1))
+      translateY(0);
+  }
+  50% {
+    transform:
+      rotateZ(calc(var(--map-yaw, 0deg) * -1))
+      rotateX(calc(var(--map-tilt, 0deg) * -1))
+      scale(var(--marker-scale, 1))
+      translateY(-5px);
+  }
 }
 
 .beacon-visited-tick {
