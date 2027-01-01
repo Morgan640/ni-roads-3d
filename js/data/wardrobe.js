@@ -344,19 +344,12 @@ export function buildUnlockContext(state, roads) {
     rainRoad: Boolean(state.rainRoadCompleted),
     stormRoad: Boolean(state.stormRoadCompleted),
     nightRoad: Boolean(state.nightRoadCompleted),
-    ownedGear: new Set(Array.isArray(state.unlockedGear) ? state.unlockedGear : []),
-    testerMode: Boolean(state?.settings?.testerMode)
+    ownedGear: new Set(Array.isArray(state.unlockedGear) ? state.unlockedGear : [])
   };
 }
 
 export function getUnlockedGearIds(ctx) {
   const unlocked = new Set(ctx?.ownedGear ? Array.from(ctx.ownedGear) : []);
-  if (ctx?.testerMode) {
-    for (const h of HATS) unlocked.add(`hat:${h.id}`);
-    for (const s of SHIRTS) unlocked.add(`shirt:${s.id}`);
-    for (const sh of SHOES) unlocked.add(`shoes:${sh.id}`);
-    return unlocked;
-  }
   for (const h of HATS) if (h.check(ctx)) unlocked.add(`hat:${h.id}`);
   for (const s of SHIRTS) if (s.check(ctx)) unlocked.add(`shirt:${s.id}`);
   for (const sh of SHOES) if (sh.check(ctx)) unlocked.add(`shoes:${sh.id}`);

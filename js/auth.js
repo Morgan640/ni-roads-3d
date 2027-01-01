@@ -361,6 +361,30 @@ export function logoutUser() {
   clearGuestDismissed();
 }
 
+/**
+ * Permanently delete an explorer account and its saved progress on this device
+ * (required by Apple App Store Guideline 5.1.1(v) and Google Play User Data Policy).
+ */
+export function deleteAccount(userId) {
+  if (!userId) return false;
+  try {
+    const users = loadUsers().filter((u) => u.id !== userId);
+    saveUsers(users);
+    localStorage.removeItem(ACCOUNT_STATE_PREFIX + userId);
+    const rawSess = localStorage.getItem(SESSION_KEY);
+    if (rawSess) {
+      const sess = JSON.parse(rawSess);
+      if (sess?.userId === userId) {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    }
+    clearGuestDismissed();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 export function saveAccountState(userId, state) {
   if (!userId || !state) return false;
   try {
