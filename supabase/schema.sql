@@ -1,6 +1,3 @@
--- NI Roads 3D — Supabase Database Schema
--- Run this once in Supabase Dashboard -> SQL Editor -> New Query.
--- Safe to re-run, and safe if you already ran the earlier version.
 
 -- 1) PUBLIC leaderboard table: nothing sensitive (no email, no game state)
 create table if not exists public.profiles (
