@@ -26,7 +26,8 @@ export const DEFAULT_SETTINGS = {
   units: 'km',              // 'km' | 'mi'
   followPlayer: true,
   map3dEnabled: true,
-  weeklyGoalKm: 10          // Addictive weekly walking target
+  weeklyGoalKm: 10,         // Addictive weekly walking target
+  testerMode: false         // Unlock-all testing toggle in Settings
 };
 
 export function createDefaultState() {
@@ -49,6 +50,11 @@ export function createDefaultState() {
     todayDate: null,
     todayDistanceKm: 0,
     todayRoadsCount: 0,
+    todayLandmarksVisited: 0,
+    dailyBonusLastDate: null,
+    dailyBonusDay: 0,
+    dailyQuestsDate: null,
+    dailyQuestsClaimed: [],
     xp: 0,
     streakDays: 0,
     bestStreakDays: 0,
@@ -104,7 +110,8 @@ export function sanitizeSettings(raw) {
     units: s.units === 'mi' ? 'mi' : 'km',
     followPlayer: typeof s.followPlayer === 'boolean' ? s.followPlayer : DEFAULT_SETTINGS.followPlayer,
     map3dEnabled: typeof s.map3dEnabled === 'boolean' ? s.map3dEnabled : DEFAULT_SETTINGS.map3dEnabled,
-    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm))
+    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm)),
+    testerMode: typeof s.testerMode === 'boolean' ? s.testerMode : DEFAULT_SETTINGS.testerMode
   };
 }
 
@@ -198,6 +205,11 @@ export function sanitizeState(raw) {
     todayDate: safeDateStr(raw.todayDate),
     todayDistanceKm: clampNum(raw.todayDistanceKm, 0, 10000, 0),
     todayRoadsCount: Math.round(clampNum(raw.todayRoadsCount, 0, 10000, 0)),
+    todayLandmarksVisited: Math.round(clampNum(raw.todayLandmarksVisited, 0, 1000, 0)),
+    dailyBonusLastDate: safeDateStr(raw.dailyBonusLastDate),
+    dailyBonusDay: Math.round(clampNum(raw.dailyBonusDay, 0, 7, 0)),
+    dailyQuestsDate: safeDateStr(raw.dailyQuestsDate),
+    dailyQuestsClaimed: safeStringList(raw.dailyQuestsClaimed, 20),
     xp: Math.round(clampNum(raw.xp, 0, 100000000, 0)),
     streakDays,
     bestStreakDays,

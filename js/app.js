@@ -24,9 +24,13 @@ import {
 import {
   ITEM_CATALOG,
   LANDMARK_INTERACT_RADIUS_KM,
+  DAILY_BONUS_TRACK,
   findItem,
   getRadarMultiplier,
   getXpMultiplier,
+  getLandmarkInteractRadiusKm,
+  getGpsToleranceMultiplier,
+  getLevelUpRewards,
   formatRemainingMs,
   getLandmarkCooldownRemaining,
   rollLandmarkItemDrop
@@ -226,6 +230,8 @@ let lastScreenAvatarSig = '';
 let lastScreenPetSig = '';
 let profileModalView = 'overview'; // 'overview' | 'pets'
 let cameraYawDeg = 0;
+let manualOrbitUntilMs = 0;
+let isOrbitDragging = false;
 let lastRoadZoomBucket = null;
 let currentHeading = 0;
 let displayHeadingDeg = 0;
@@ -300,6 +306,155 @@ function getRoadRatio(road) {
   return Math.min(0.99, visited.length / samples.length);
 }
 
+function openLevelUpModal(levelInfo, rewards = []) {
+  const modal = $('levelup-modal');
+  const body = $('levelup-modal-body');
+  if (!modal || !body) return;
+  const rewardHtml = rewards.length
+    ? `
+      <div class="levelup-rewards-box">
+        <div class="levelup-rewards-title">🎁 Level-Up Rewards Added to Bag</div>
+        <div class="levelup-rewards-row">
+          ${rewards.map((r) => {
+            const meta = findItem(r.id);
+            if (!meta) return '';
+            return `<span class="levelup-reward-chip">${meta.icon} +${r.qty} ${escapeHtml(meta.name)}</span>`;
+          }).join('')}
+        </div>
+      </div>`
+    : '';
+
+  body.innerHTML = `
+    <div class="levelup-kicker">⭐ LEVEL UP! ⭐</div>
+    <div class="levelup-badge-circle">
+      <span class="levelup-badge-lv">Level</span>
+      <span class="levelup-badge-num">${levelInfo.level}</span>
+    </div>
+    <div class="levelup-rank-title">${escapeHtml(levelInfo.rank.name)}</div>
+    <p class="levelup-sub">${levelInfo.isMax ? 'Max Level 30 Achieved — Legend of Northern Ireland!' : `${levelInfo.xpNeededForNext.toLocaleString()} XP to reach Level ${levelInfo.level + 1}`}</p>
+    ${rewardHtml}
+    <button id="levelup-continue-btn" class="node-primary-btn" type="button">Awesome! Keep Exploring</button>
+  `;
+  body.querySelector('#levelup-continue-btn')?.addEventListener('click', closeLevelUpModal);
+  modal.classList.remove('hidden');
+}
+
+function closeLevelUpModal() {
+  $('levelup-modal')?.classList.add('hidden');
+}
+
+function getDailyBonusStatus() {
+  const today = getTodayKey();
+  const claimedToday = state.dailyBonusLastDate === today;
+  const nextDay = claimedToday
+    ? Math.max(1, Number(state.dailyBonusDay) || 1)
+    : ((Number(state.dailyBonusDay) || 0) % 7) + 1;
+  const reward = DAILY_BONUS_TRACK[nextDay - 1] || DAILY_BONUS_TRACK[0];
+  return { claimedToday, nextDay, reward };
+}
+
+function claimDailyBonus() {
+  const status = getDailyBonusStatus();
+  if (status.claimedToday) return;
+  const today = getTodayKey();
+  state.dailyBonusLastDate = today;
+  state.dailyBonusDay = status.nextDay;
+  if (!state.items) state.items = {};
+  state.items[status.reward.itemId] = Math.min(999, (Number(state.items[status.reward.itemId]) || 0) + status.reward.qty);
+  const gainedXp = awardXp(status.reward.xp, `Day ${status.nextDay} Bonus`);
+  saveState(state);
+  updateHudStats();
+  soundEngine.playAchievement();
+  vibrate([35, 30, 70]);
+  const meta = findItem(status.reward.itemId);
+  showToast({
+    type: 'achievement',
+    icon: '🎁',
+    kicker: `Day ${status.nextDay} Comeback Bonus!`,
+    title: `+${gainedXp} XP${meta ? ` & +${status.reward.qty} ${meta.name}` : ''}`,
+    meta: 'Come back tomorrow for an even bigger reward!'
+  });
+}
+
+function ensureDailyQuestsFresh() {
+  const today = getTodayKey();
+  if (state.dailyQuestsDate !== today) {
+    state.dailyQuestsDate = today;
+    state.dailyQuestsClaimed = [];
+    state.todayLandmarksVisited = 0;
+  }
+  if (!Array.isArray(state.dailyQuestsClaimed)) state.dailyQuestsClaimed = [];
+}
+
+function getDailyQuests() {
+  ensureTodayCounters();
+  ensureDailyQuestsFresh();
+  const claimed = new Set(state.dailyQuestsClaimed || []);
+  return [
+    {
+      id: 'q_walk',
+      title: 'Daily Stride',
+      desc: 'Walk 0.5 km today',
+      current: Number((state.todayDistanceKm || 0).toFixed(2)),
+      target: 0.5,
+      unit: 'km',
+      xp: 120,
+      itemId: 'stride_boost',
+      qty: 1,
+      done: (state.todayDistanceKm || 0) >= 0.5,
+      claimed: claimed.has('q_walk')
+    },
+    {
+      id: 'q_road',
+      title: 'Street Finisher',
+      desc: 'Complete 1 road today',
+      current: Number(state.todayRoadsCount || 0),
+      target: 1,
+      unit: 'road',
+      xp: 160,
+      itemId: 'road_stamp',
+      qty: 1,
+      done: (state.todayRoadsCount || 0) >= 1,
+      claimed: claimed.has('q_road')
+    },
+    {
+      id: 'q_site',
+      title: 'Local Scout',
+      desc: 'Collect from 1 landmark or shop',
+      current: Number(state.todayLandmarksVisited || 0),
+      target: 1,
+      unit: 'site',
+      xp: 130,
+      itemId: 'fog_flare',
+      qty: 1,
+      done: (state.todayLandmarksVisited || 0) >= 1,
+      claimed: claimed.has('q_site')
+    }
+  ];
+}
+
+function claimDailyQuest(questId) {
+  const q = getDailyQuests().find((x) => x.id === questId);
+  if (!q || !q.done || q.claimed) return;
+  if (!Array.isArray(state.dailyQuestsClaimed)) state.dailyQuestsClaimed = [];
+  state.dailyQuestsClaimed.push(q.id);
+  if (!state.items) state.items = {};
+  state.items[q.itemId] = Math.min(999, (Number(state.items[q.itemId]) || 0) + q.qty);
+  const gainedXp = awardXp(q.xp, q.title);
+  saveState(state);
+  updateHudStats();
+  soundEngine.playAchievement();
+  vibrate([30, 30, 60]);
+  const meta = findItem(q.itemId);
+  showToast({
+    type: 'achievement',
+    icon: '✅',
+    kicker: `Daily Quest Complete!`,
+    title: `${q.title} · +${gainedXp} XP`,
+    meta: meta ? `Reward: +${q.qty} ${meta.name}` : ''
+  });
+}
+
 function awardXp(baseXp, sourceLabel = '') {
   const safeBase = Math.max(0, Math.round(Number(baseXp) || 0));
   if (safeBase <= 0) return 0;
@@ -309,19 +464,23 @@ function awardXp(baseXp, sourceLabel = '') {
   state.xp = (Number(state.xp) || 0) + gained;
   const nextInfo = getLevelInfo(state.xp);
   if (nextInfo.level > prevLevel) {
+    // Grant real consumable item rewards for every level gained!
+    const allRewards = [];
+    if (!state.items) state.items = {};
+    for (let lv = prevLevel + 1; lv <= nextInfo.level; lv++) {
+      for (const r of getLevelUpRewards(lv)) {
+        state.items[r.id] = Math.min(999, (Number(state.items[r.id]) || 0) + r.qty);
+        const existing = allRewards.find((x) => x.id === r.id);
+        if (existing) existing.qty += r.qty;
+        else allRewards.push({ ...r });
+      }
+    }
     setTimeout(() => {
       soundEngine.playAchievement();
-      vibrate([45, 35, 80]);
-      showToast({
-        type: 'achievement',
-        icon: '⭐',
-        kicker: `Level Up! · ${nextInfo.level} / ${MAX_LEVEL}`,
-        title: nextInfo.isMax ? 'Max Level Reached!' : `Now Level ${nextInfo.level}!`,
-        meta: nextInfo.isMax
-          ? nextInfo.rank.name
-          : `${nextInfo.xpNeededForNext.toLocaleString()} XP to Level ${nextInfo.level + 1}${sourceLabel ? ` · ${sourceLabel}` : ''}`
-      });
-    }, 520);
+      vibrate([55, 40, 100]);
+      openLevelUpModal(nextInfo, allRewards);
+      updateHudBuffs();
+    }, 420);
   }
   return gained;
 }
@@ -336,15 +495,16 @@ function updateHudBuffs() {
   const now = Date.now();
   const radarLeft = Math.max(0, (Number(state.activeBuffs?.radarPulseUntil) || 0) - now);
   const xpLeft = Math.max(0, (Number(state.activeBuffs?.xpFlaskUntil) || 0) - now);
+  const magnetLeft = Math.max(0, (Number(state.activeBuffs?.magnetUntil) || 0) - now);
+  const strideLeft = Math.max(0, (Number(state.activeBuffs?.strideBoostUntil) || 0) - now);
 
   if (wrap) {
     const chips = [];
-    if (radarLeft > 0) {
-      chips.push(`<span class="buff-chip">📡 2.5× · ${formatRemainingMs(radarLeft)}</span>`);
-    }
-    if (xpLeft > 0) {
-      chips.push(`<span class="buff-chip xp">🧪 2× XP · ${formatRemainingMs(xpLeft)}</span>`);
-    }
+    if (radarLeft > 0) chips.push(`<span class="buff-chip">📡 2.5× · ${formatRemainingMs(radarLeft)}</span>`);
+    if (xpLeft > 0) chips.push(`<span class="buff-chip xp">🧪 2× XP · ${formatRemainingMs(xpLeft)}</span>`);
+    if (magnetLeft > 0) chips.push(`<span class="buff-chip">🧲 450m · ${formatRemainingMs(magnetLeft)}</span>`);
+    if (strideLeft > 0) chips.push(`<span class="buff-chip">⚡ 2× Stride · ${formatRemainingMs(strideLeft)}</span>`);
+    if (state.settings?.testerMode) chips.push(`<span class="tester-pill-badge">🛠 Tester</span>`);
     wrap.innerHTML = chips.join('');
   }
 
@@ -367,7 +527,7 @@ function updateHudBuffs() {
   }
 
   // Stop the 1-second timer immediately once no buffs remain (zero idle battery drain)
-  if (radarLeft <= 0 && xpLeft <= 0 && buffTimerInterval) {
+  if (radarLeft <= 0 && xpLeft <= 0 && magnetLeft <= 0 && strideLeft <= 0 && buffTimerInterval) {
     clearInterval(buffTimerInterval);
     buffTimerInterval = null;
     if (fog) fog.setDefaultRadius(state.settings.revealRadiusMeters);
@@ -381,7 +541,9 @@ function startBuffTimerIfNeeded() {
   const now = Date.now();
   const hasActive =
     (Number(state.activeBuffs?.radarPulseUntil) || 0) > now ||
-    (Number(state.activeBuffs?.xpFlaskUntil) || 0) > now;
+    (Number(state.activeBuffs?.xpFlaskUntil) || 0) > now ||
+    (Number(state.activeBuffs?.magnetUntil) || 0) > now ||
+    (Number(state.activeBuffs?.strideBoostUntil) || 0) > now;
   updateHudBuffs();
   if (hasActive && !buffTimerInterval) {
     buffTimerInterval = setInterval(() => {
@@ -398,6 +560,7 @@ function syncFogBeacons() {
   if (!fog) return;
   const me = getPlayerPos();
   const now = Date.now();
+  const reachKm = getLandmarkInteractRadiusKm(state, now);
   const list = LOCAL_LANDMARKS.map((lm) => {
     const discovered = state.discoveredLandmarks.includes(lm.id);
     const cd = getLandmarkCooldownRemaining(state, lm.id, now);
@@ -407,7 +570,7 @@ function syncFogBeacons() {
       lng: lm.lng,
       discovered,
       kind: lm.kind || 'landmark',
-      ready: cd === 0 && dist <= LANDMARK_INTERACT_RADIUS_KM
+      ready: cd === 0 && (dist <= reachKm || Boolean(state.settings?.testerMode))
     };
   });
   fog.setBeacons(list);
@@ -416,18 +579,20 @@ function syncFogBeacons() {
 function claimLandmarkDrop(lm) {
   const me = getPlayerPos();
   const distKm = distanceKm(me, [lm.lat, lm.lng]);
-  if (distKm > LANDMARK_INTERACT_RADIUS_KM) {
+  const reachKm = getLandmarkInteractRadiusKm(state);
+  const isTester = Boolean(state.settings?.testerMode);
+  if (!isTester && distKm > reachKm) {
     showToast({
       type: 'landmark',
       icon: '📍',
       kicker: 'Too Far Away',
-      title: `Walk within ${Math.round(LANDMARK_INTERACT_RADIUS_KM * 1000)} m`,
+      title: `Walk within ${Math.round(reachKm * 1000)} m`,
       meta: `${formatDist(distKm)} away from ${lm.name}`
     });
     return;
   }
   const cd = getLandmarkCooldownRemaining(state, lm.id);
-  if (cd > 0) {
+  if (!isTester && cd > 0) {
     showToast({
       type: 'landmark',
       icon: '⏳',
@@ -438,12 +603,15 @@ function claimLandmarkDrop(lm) {
     return;
   }
 
+  ensureTodayCounters();
+  ensureDailyQuestsFresh();
   const firstDiscovery = !state.discoveredLandmarks.includes(lm.id);
   if (firstDiscovery) {
     state.discoveredLandmarks.push(lm.id);
   }
   if (!state.landmarkClaims) state.landmarkClaims = {};
   state.landmarkClaims[lm.id] = Date.now();
+  state.todayLandmarksVisited = (Number(state.todayLandmarksVisited) || 0) + 1;
 
   const xpGained = awardXp(firstDiscovery ? lm.xp : 25, lm.name);
   const droppedId = rollLandmarkItemDrop({ firstDiscovery });
@@ -608,6 +776,60 @@ function activateConsumable(itemId) {
       title: 'Double XP Enabled!',
       meta: 'Applies to roads, milestones & trophies'
     });
+  } else if (itemId === 'landmark_magnet') {
+    const meta = findItem('landmark_magnet');
+    const baseUntil = Math.max(now, Number(state.activeBuffs.magnetUntil) || 0);
+    state.activeBuffs.magnetUntil = baseUntil + meta.durationMs;
+    state.items.landmark_magnet = Math.max(0, count - 1);
+    startBuffTimerIfNeeded();
+    renderLandmarks();
+    soundEngine.playAchievement();
+    vibrate([30, 30, 50]);
+    showToast({
+      type: 'achievement',
+      icon: '🧲',
+      kicker: 'Landmark Magnet · 20m',
+      title: '450 m Supply Drop Reach!',
+      meta: 'Tap landmarks & shops from further away'
+    });
+  } else if (itemId === 'stride_boost') {
+    const meta = findItem('stride_boost');
+    const baseUntil = Math.max(now, Number(state.activeBuffs.strideBoostUntil) || 0);
+    state.activeBuffs.strideBoostUntil = baseUntil + meta.durationMs;
+    state.items.stride_boost = Math.max(0, count - 1);
+    startBuffTimerIfNeeded();
+    soundEngine.playAchievement();
+    vibrate([30, 30, 50]);
+    showToast({
+      type: 'achievement',
+      icon: '⚡',
+      kicker: 'Turbo Stride Boots · 25m',
+      title: '2× Street Capture Width!',
+      meta: 'Wide roads & opposite pavements count effortlessly'
+    });
+  } else if (itemId === 'fog_flare') {
+    const meta = findItem('fog_flare');
+    state.items.fog_flare = Math.max(0, count - 1);
+    const me = getPlayerPos();
+    addRevealPoint(me[0], me[1], meta.burstRadiusMeters || 110);
+    triggerRoadCelebration(me[0], me[1]);
+    soundEngine.playAchievement();
+    vibrate([40, 30, 70]);
+    // Find nearest undiscovered landmark/shop to hint to the player
+    let nearest = null;
+    let bestD = Infinity;
+    for (const lm of LOCAL_LANDMARKS) {
+      if (state.discoveredLandmarks.includes(lm.id)) continue;
+      const d = distanceKm(me, [lm.lat, lm.lng]);
+      if (d < bestD) { bestD = d; nearest = lm; }
+    }
+    showToast({
+      type: 'achievement',
+      icon: '🗺',
+      kicker: 'Fog Flare Launched!',
+      title: '110 m Permanent Colour Burst!',
+      meta: nearest ? `Nearest hidden site: ${formatDist(bestD)} ${bearingToCardinal(bearingBetween(me, [nearest.lat, nearest.lng]))}` : 'Area permanently revealed!'
+    });
   } else if (itemId === 'compass_token') {
     spinRouletteWithCompass();
     return;
@@ -637,6 +859,8 @@ function renderItemsModal() {
   const now = Date.now();
   const radarLeft = Math.max(0, (Number(state.activeBuffs?.radarPulseUntil) || 0) - now);
   const xpLeft = Math.max(0, (Number(state.activeBuffs?.xpFlaskUntil) || 0) - now);
+  const magnetLeft = Math.max(0, (Number(state.activeBuffs?.magnetUntil) || 0) - now);
+  const strideLeft = Math.max(0, (Number(state.activeBuffs?.strideBoostUntil) || 0) - now);
 
   const stampCandidates = ROADS
     .filter((r) => !state.completedRoads.includes(r.id))
@@ -649,22 +873,34 @@ function renderItemsModal() {
     const count = Number(items[it.id]) || 0;
     const isBuffActive =
       (it.id === 'radar_pulse' && radarLeft > 0) ||
-      (it.id === 'xp_flask' && xpLeft > 0);
+      (it.id === 'xp_flask' && xpLeft > 0) ||
+      (it.id === 'landmark_magnet' && magnetLeft > 0) ||
+      (it.id === 'stride_boost' && strideLeft > 0);
     const timerTxt = it.id === 'radar_pulse' && radarLeft > 0
       ? formatRemainingMs(radarLeft)
       : it.id === 'xp_flask' && xpLeft > 0
         ? formatRemainingMs(xpLeft)
-        : '';
+        : it.id === 'landmark_magnet' && magnetLeft > 0
+          ? formatRemainingMs(magnetLeft)
+          : it.id === 'stride_boost' && strideLeft > 0
+            ? formatRemainingMs(strideLeft)
+            : '';
 
     let actionHtml = '';
-    if (it.id === 'radar_pulse' || it.id === 'xp_flask') {
-      actionHtml = `<button class="item-use-btn" data-use-item="${it.id}" ${count <= 0 ? 'disabled' : ''} type="button">${isBuffActive ? '+Extend' : 'Activate'}</button>`;
+    if (count <= 0 && it.id !== 'streak_freeze') {
+      actionHtml = `<button class="item-use-btn" data-open-shop="1" type="button">Shop</button>`;
+    } else if (it.id === 'radar_pulse' || it.id === 'xp_flask' || it.id === 'landmark_magnet' || it.id === 'stride_boost') {
+      actionHtml = `<button class="item-use-btn" data-use-item="${it.id}" type="button">${isBuffActive ? '+Extend' : 'Activate'}</button>`;
+    } else if (it.id === 'fog_flare') {
+      actionHtml = `<button class="item-use-btn" data-use-item="fog_flare" type="button">Launch</button>`;
     } else if (it.id === 'streak_freeze') {
-      actionHtml = `<button class="item-use-btn" disabled type="button">${count > 0 ? 'Auto-Armed' : 'Empty'}</button>`;
+      actionHtml = count > 0
+        ? `<button class="item-use-btn" disabled type="button">Auto-Armed</button>`
+        : `<button class="item-use-btn" data-open-shop="1" type="button">Shop</button>`;
     } else if (it.id === 'road_stamp') {
       actionHtml = `<button class="item-use-btn" disabled type="button">${stampCandidates.length ? 'Pick Below' : 'Walk 75%+'}</button>`;
     } else if (it.id === 'compass_token') {
-      actionHtml = `<button class="item-use-btn" data-use-item="compass_token" ${count <= 0 ? 'disabled' : ''} type="button">Bonus Spin</button>`;
+      actionHtml = `<button class="item-use-btn" data-use-item="compass_token" type="button">Bonus Spin</button>`;
     }
 
     return `
@@ -700,11 +936,18 @@ function renderItemsModal() {
     ${rowsHtml}
     ${stampHtml}
     <div class="shop-teaser">
-      🛍 <strong>Supply Drops:</strong> Walk within 200 m of any glowing <strong>local shop</strong> (emerald) or <strong>landmark</strong> (blue) beacon and tap it to roll for a sparing drop (24h cooldown per beacon). In-game Shop coming soon!
+      🛍 <strong>Running low?</strong> Collect drops from nearby landmarks &amp; shops, earn items on every Level-Up, or restock anytime in the <strong>Explorer Shop</strong>!
     </div>`;
 
   body.querySelectorAll('[data-use-item]').forEach((btn) => {
     btn.onclick = () => activateConsumable(btn.dataset.useItem);
+  });
+  body.querySelectorAll('[data-open-shop]').forEach((btn) => {
+    btn.onclick = () => {
+      closeItemsModal();
+      activeShopSection = 'consumables';
+      openDrawer('shop');
+    };
   });
   body.querySelectorAll('[data-stamp-road]').forEach((btn) => {
     btn.onclick = () => {
@@ -735,8 +978,8 @@ function getCompletionThreshold() {
 function getGpsToleranceKm() {
   const m = typeof state.settings.gpsToleranceMeters === 'number'
     ? state.settings.gpsToleranceMeters
-    : 12;
-  return m / 1000;
+    : 14;
+  return (m * getGpsToleranceMultiplier(state)) / 1000;
 }
 
 function weatherIconSvg(condition) {
@@ -853,6 +1096,7 @@ function updateMapTilt(instant = false) {
   if (!map) return;
   const enabled = state.settings.map3dEnabled !== false;
   const zoom = map.getZoom();
+  weather?.setZoomLevel(zoom);
   const raw = Math.max(0, Math.min(1, (zoom - TILT_START_ZOOM) / (TILT_FULL_ZOOM - TILT_START_ZOOM)));
   const eased = raw * raw * (3 - 2 * raw); // smoothstep
   const factor = enabled ? eased : 0;
@@ -1112,6 +1356,8 @@ function initMap() {
       if (!moved && Math.abs(dx) < 5) return;
       if (!moved) {
         moved = true;
+        isOrbitDragging = true;
+        manualOrbitUntilMs = Date.now() + 9000;
         stageEl.classList.add('yaw-anim-off', 'orbit-dragging');
         buildings3d?.setOrbiting(true);
       }
@@ -1129,8 +1375,10 @@ function initMap() {
         if (moved) setCameraYaw(latestYaw, true);
       }
       pointerId = null;
+      isOrbitDragging = false;
       stageEl.classList.remove('orbit-dragging', 'yaw-anim-off');
       if (moved) {
+        manualOrbitUntilMs = Date.now() + 9000;
         buildings3d?.setOrbiting(false);
         suppressNextClick = true;
         setTimeout(() => { suppressNextClick = false; }, 120);
@@ -1361,25 +1609,29 @@ function openLandmarkModal(lm) {
 
   const isFound = state.discoveredLandmarks.includes(lm.id);
   const isShop = lm.kind === 'shop';
+  const isTester = Boolean(state.settings?.testerMode);
   const curMe = getPlayerPos();
   const dKm = distanceKm(curMe, [lm.lat, lm.lng]);
   const dir = bearingToCardinal(bearingBetween(curMe, [lm.lat, lm.lng]));
   const curCd = getLandmarkCooldownRemaining(state, lm.id);
-  const inRange = dKm <= LANDMARK_INTERACT_RADIUS_KM;
+  const reachKm = getLandmarkInteractRadiusKm(state);
+  const reachM = Math.round(reachKm * 1000);
+  const inRange = isTester || dKm <= reachKm;
+  const canClaim = isTester || (curCd === 0 && inRange);
 
-  const btnText = curCd > 0
-    ? `⏳ Recharges in ${Math.ceil(curCd / 3600000)}h`
+  const btnText = !isTester && curCd > 0
+    ? `⏳ Visited · Recharges in ${Math.ceil(curCd / 3600000)}h`
     : inRange
-      ? '🎁 Claim Supply Drop'
-      : `Walk within 200 m (${formatDist(dKm)})`;
+      ? (isTester && curCd > 0 ? '🎁 Claim Again (Tester)' : '🎁 Claim Supply Drop')
+      : `Walk within ${reachM} m (${formatDist(dKm)})`;
 
   const medallionClass = isFound ? 'is-discovered' : isShop ? 'is-shop' : '';
-  const medallionIcon = isShop ? '🛍' : isFound ? '★' : '📍';
+  const medallionIcon = isShop ? '🛍' : isFound ? '★' : '🏛';
   const tagText = isShop
     ? `🛍 Local Shop · ${escapeHtml(lm.area)}`
-    : `${isFound ? '★ Discovered' : 'Hidden Landmark'} · ${escapeHtml(lm.area)}`;
-  const titleText = (isFound || isShop) ? lm.name : 'Undiscovered Landmark';
-  const descText = (isFound || isShop)
+    : `${isFound ? '★ Visited Landmark' : 'Hidden Landmark'} · ${escapeHtml(lm.area)}`;
+  const titleText = (isFound || isShop || isTester) ? lm.name : 'Undiscovered Landmark';
+  const descText = (isFound || isShop || isTester)
     ? lm.fact
     : 'Walk closer to lift the fog, uncover this local spot, and claim XP plus a sparing Supply Drop.';
 
@@ -1391,16 +1643,16 @@ function openLandmarkModal(lm) {
     <div class="node-modal-meta">
       <span class="node-stat-chip">📍 ${escapeHtml(formatDist(dKm))} ${escapeHtml(dir)}</span>
       <span class="node-stat-chip">✨ +${isFound ? 25 : lm.xp} XP</span>
-      <span class="node-stat-chip">${curCd > 0 ? `⏳ ${Math.ceil(curCd / 3600000)}h` : inRange ? '✓ In Range' : 'Walk Closer'}</span>
+      <span class="node-stat-chip">${curCd > 0 ? '✓ Visited' : inRange ? '✓ In Range' : 'Walk Closer'}</span>
     </div>
     <div class="node-modal-actions">
-      <button id="node-claim-btn" class="landmark-claim-btn" type="button" ${(curCd > 0 || !inRange) ? 'disabled' : ''}>${btnText}</button>
+      <button id="node-claim-btn" class="landmark-claim-btn" type="button" ${!canClaim ? 'disabled' : ''}>${btnText}</button>
     </div>
-    <p class="node-modal-note">Tap when within 200 m for XP &amp; rare power-up drops (24h cooldown per beacon).</p>
+    <p class="node-modal-note">Tap when within ${reachM} m for XP &amp; rare power-up drops (24h cooldown per beacon).</p>
   `;
 
   const claimBtn = body.querySelector('#node-claim-btn');
-  if (claimBtn && curCd === 0 && inRange) {
+  if (claimBtn && canClaim) {
     claimBtn.onclick = () => {
       closeNodeModal();
       claimLandmarkDrop(lm);
@@ -1414,6 +1666,37 @@ function updateRoadStyles() {
   renderRoads();
 }
 
+function buildBeaconPinSvg({ isShop, visited }) {
+  // Visited / Claimed transforms into warm royal gold/amber; unvisited is vibrant cyan (landmark) or emerald (shop)
+  const mainFill = visited ? '#f59e0b' : isShop ? '#10b981' : '#0ea5e9';
+  const hiFill = visited ? '#fef08a' : isShop ? '#6ee7b7' : '#7dd3fc';
+  const darkStroke = visited ? '#78350f' : isShop ? '#064e3b' : '#0c4a6e';
+  const ringGlow = visited ? 'rgba(251, 191, 36, 0.55)' : isShop ? 'rgba(52, 211, 153, 0.65)' : 'rgba(56, 189, 248, 0.68)';
+
+  const emblem = isShop
+    ? `
+      <!-- Sculpted Storefront Awning & Shopping Bag Emblem -->
+      <path d="M16 17 H32 L34 22 H14 Z" fill="#fff" opacity="0.92"/>
+      <rect x="17" y="22" width="14" height="10" rx="2" fill="#0f172a" opacity="0.28"/>
+      <rect x="19" y="23" width="10" height="8" rx="1.6" fill="#ffffff"/>
+      <path d="M21.5 23 C21.5 19.8 26.5 19.8 26.5 23" stroke="${darkStroke}" stroke-width="1.6" fill="none"/>`
+    : `
+      <!-- Sculpted Heritage Monument Shield & Compass Star -->
+      <polygon points="24,13 26.4,19.4 33,21.5 26.4,23.6 24,30 21.6,23.6 15,21.5 21.6,19.4" fill="#ffffff"/>
+      <circle cx="24" cy="21.5" r="2.4" fill="${mainFill}"/>`;
+
+  return `
+    <svg width="48" height="58" viewBox="0 0 48 58" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <ellipse cx="24" cy="52" rx="14" ry="4.5" fill="${ringGlow}"/>
+      <ellipse cx="24" cy="52" rx="8.5" ry="2.6" fill="#ffffff" opacity="0.65"/>
+      <path d="M24 51 L15.5 34.5 C11.5 29.5 10.5 24 10.5 19.5 C10.5 11.8 16.5 6 24 6 C31.5 6 37.5 11.8 37.5 19.5 C37.5 24 36.5 29.5 32.5 34.5 Z"
+            fill="${mainFill}" stroke="${darkStroke}" stroke-width="2"/>
+      <path d="M24 8.5 C18 8.5 13 13.3 13 19.5 C13 22.8 13.9 26.6 16.4 30.5 C18 20 24 13 33.5 13.2 C31.4 10.2 27.9 8.5 24 8.5 Z"
+            fill="${hiFill}" opacity="0.45"/>
+      ${emblem}
+    </svg>`;
+}
+
 function renderLandmarks() {
   for (const m of landmarkMarkers.values()) {
     map.removeLayer(m);
@@ -1422,26 +1705,26 @@ function renderLandmarks() {
 
   const me = getPlayerPos();
   const now = Date.now();
+  const reachKm = getLandmarkInteractRadiusKm(state, now);
+  const isTester = Boolean(state.settings?.testerMode);
 
   for (const lm of LOCAL_LANDMARKS) {
     const discovered = state.discoveredLandmarks.includes(lm.id);
     const isShop = lm.kind === 'shop';
     const cd = getLandmarkCooldownRemaining(state, lm.id, now);
+    const visited = discovered || cd > 0;
     const dist = distanceKm(me, [lm.lat, lm.lng]);
-    const ready = cd === 0 && dist <= LANDMARK_INTERACT_RADIUS_KM;
+    const ready = (cd === 0 && dist <= reachKm) || isTester;
 
     const icon = L.divIcon({
       className: '',
       html: `
-        <div class="landmark-beacon ${discovered ? 'discovered' : ''} ${isShop ? 'is-shop' : ''} ${ready ? 'drop-ready' : ''}">
-          <span class="beacon-base"></span>
-          <div class="beacon-stand">
-            <span class="beacon-stem"></span>
-            <span class="beacon-orb"></span>
-          </div>
+        <div class="landmark-beacon landmark-beacon-svg-wrap ${visited ? 'discovered is-visited' : ''} ${isShop ? 'is-shop' : ''} ${ready ? 'drop-ready is-ready' : ''}">
+          ${buildBeaconPinSvg({ isShop, visited })}
+          ${visited ? '<span class="beacon-visited-tick" title="Visited">✓</span>' : ''}
         </div>`,
-      iconSize: [28, 46],
-      iconAnchor: [14, 40]
+      iconSize: [48, 58],
+      iconAnchor: [24, 52]
     });
     const marker = L.marker([lm.lat, lm.lng], {
       icon,
@@ -1704,19 +1987,31 @@ async function loadLocalRoadsNetwork(forceRefresh = false) {
   }
 }
 
-// ── Compass (Continuous shortest-arc smoothing — zero North wrap flick!) ─────
+// ── Compass & Auto-Heading Camera (Continuous shortest-arc smoothing) ────────
 function updateCompass(headingDeg, { smooth = false } = {}) {
   if (typeof headingDeg !== 'number' || !Number.isFinite(headingDeg)) return;
   const target = ((headingDeg % 360) + 360) % 360;
   if (smooth) {
     const d = shortestAngleDelta(currentHeading, target);
     if (Math.abs(d) < 2) return;
-    currentHeading = ((currentHeading + d * 0.25) % 360 + 360) % 360;
+    currentHeading = ((currentHeading + d * 0.30) % 360 + 360) % 360;
   } else {
     currentHeading = target;
   }
 
-  // Keep compass dial synced to manual camera orbit when rotated away from North
+  // In 3D street mode, smoothly turn the camera to face the direction you're walking
+  // (e.g. turning from West onto a North road keeps what's ahead in front of you),
+  // while yielding immediately whenever the user manually swipes to look around!
+  if (isStreetOrbitMode() && !isOrbitDragging && Date.now() > manualOrbitUntilMs) {
+    const targetYaw = -currentHeading;
+    const dYaw = shortestAngleDelta(cameraYawDeg, targetYaw);
+    if (Math.abs(dYaw) >= 1.5) {
+      setCameraYaw(cameraYawDeg + dYaw * 0.38, false);
+    }
+    return;
+  }
+
+  // Keep compass dial synced to manual camera orbit while user is looking around
   if (isStreetOrbitMode() && Math.abs(cameraYawDeg) > 1) return;
 
   // Unwrap display angle so crossing 359° -> 1° rotates +2° instead of -358°!
@@ -3055,7 +3350,8 @@ function renderAwardsTab(body) {
       };
     });
   } else {
-    const unlockedCount = state.unlockedAchievements.length;
+    const isTester = Boolean(state.settings?.testerMode);
+    const unlockedCount = isTester ? ACHIEVEMENTS.length : state.unlockedAchievements.length;
     const todoCount = Math.max(0, ACHIEVEMENTS.length - unlockedCount);
     const filterHtml = `
       <div class="subtab-bar three" role="tablist" style="margin-top:-2px;">
@@ -3066,8 +3362,8 @@ function renderAwardsTab(body) {
 
     const list = ACHIEVEMENTS
       .map((ach) => {
-        const unlocked = state.unlockedAchievements.includes(ach.id);
-        const prog = Math.min(ach.target, getAchievementProgress(ach));
+        const unlocked = isTester || state.unlockedAchievements.includes(ach.id);
+        const prog = unlocked ? ach.target : Math.min(ach.target, getAchievementProgress(ach));
         const pct = Math.round((prog / ach.target) * 100);
         return { ach, unlocked, prog, pct };
       })
@@ -3092,7 +3388,7 @@ function renderAwardsTab(body) {
           <div class="county-bar">
             <div class="county-bar-fill" style="width:${pct}%;background:${unlocked ? 'var(--accent-emerald)' : 'var(--road-red)'};"></div>
           </div>
-          <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);margin-top:4px;">${prog} / ${ach.target}${ach.metric === 'pct' ? '%' : ''}</div>
+          <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);margin-top:4px;">${prog} / ${ach.target}${ach.metric === 'pct' ? '%' : ''}${isTester ? ' · Tester Unlocked' : ''}</div>
         </div>`).join('')
       : `<div class="site-card" style="text-align:center;padding:18px 14px;"><div class="award-desc">${awardsFilter === 'unlocked' ? 'No trophies unlocked yet — step outside and discover your first road!' : 'Every single trophy unlocked! Legend!'}</div></div>`;
 
@@ -3188,6 +3484,40 @@ function renderSettingsTab(body) {
           ${[5, 10, 20, 35, 50, 100].map((v) => `<option value="${v}" ${(s.weeklyGoalKm || 10) === v ? 'selected' : ''}>${v} km</option>`).join('')}
         </select>
       </div>
+    </div>
+
+    <div class="section-heading">Tester Mode</div>
+    <div class="setting-group">
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Unlock Everything (Tester Mode)</div>
+          <div class="setting-sub">Unlocks all Travel Pets, Clothing, Achievements &amp; Landmarks while ON</div>
+        </div>
+        <label class="toggle"><input type="checkbox" id="opt-tester-mode" ${s.testerMode ? 'checked' : ''}><span class="toggle-track"></span></label>
+      </div>
+      ${s.testerMode ? `
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Preview Level-Up Screen</div>
+          <div class="setting-sub">Grant XP to trigger the next Level-Up celebration &amp; rewards</div>
+        </div>
+        <button class="mini-btn accent" id="tester-levelup-btn" type="button">+1 Level</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Preview Falling Weather</div>
+          <div class="setting-sub">Test snow, rain &amp; storm effects zoomed in</div>
+        </div>
+        <select id="tester-weather-select" class="mini-btn" style="padding:6px 8px;">
+          <option value="live" ${(!weather || weather.override === 'live') ? 'selected' : ''}>Live Real Weather</option>
+          <option value="snow" ${weather?.override === 'snow' ? 'selected' : ''}>❄️ Snow</option>
+          <option value="rain" ${weather?.override === 'rain' ? 'selected' : ''}>🌧 Rain</option>
+          <option value="heavy_rain" ${weather?.override === 'heavy_rain' ? 'selected' : ''}>⛈ Heavy Rain</option>
+          <option value="thunder" ${weather?.override === 'thunder' ? 'selected' : ''}>⚡ Storm</option>
+          <option value="clear" ${weather?.override === 'clear' ? 'selected' : ''}>☀️ Clear Sun</option>
+          <option value="fog" ${weather?.override === 'fog' ? 'selected' : ''}>🌫 Fog</option>
+        </select>
+      </div>` : ''}
     </div>
 
     <div class="section-heading">Road Matching (Wiggle Room)</div>
@@ -3460,6 +3790,49 @@ function renderSettingsTab(body) {
     openAuthBtn.onclick = () => {
       closeDrawer();
       openAuthGate('login');
+    };
+  }
+
+  body.querySelector('#opt-tester-mode').onchange = (e) => {
+    s.testerMode = e.target.checked;
+    if (!s.testerMode && weather && weather.override !== 'live') {
+      weather.setOverride('live');
+    }
+    markSettingsModified();
+    saveState(state);
+    renderLandmarks();
+    updateHudStats();
+    renderSettingsTab(body);
+    showToast({
+      type: 'landmark',
+      icon: '🛠',
+      kicker: 'Tester Mode',
+      title: s.testerMode ? 'Tester Mode ON — Everything Unlocked!' : 'Tester Mode OFF — Normal Progression',
+      meta: s.testerMode ? 'All Travel Pets, Clothing, Trophies & Landmarks unlocked' : 'Restored real achievement & unlock requirements'
+    });
+  };
+
+  const testerLvlBtn = body.querySelector('#tester-levelup-btn');
+  if (testerLvlBtn) {
+    testerLvlBtn.onclick = () => {
+      const info = getLevelInfo(state.xp);
+      const needed = info.isMax ? 0 : Math.max(1, info.xpNeededForNext);
+      if (needed > 0) {
+        closeDrawer();
+        awardXp(needed, 'Tester Mode');
+        saveState(state);
+        updateHudStats();
+      } else {
+        openLevelUpModal(info, getLevelUpRewards(info.level));
+      }
+    };
+  }
+
+  const testerWeatherSel = body.querySelector('#tester-weather-select');
+  if (testerWeatherSel) {
+    testerWeatherSel.onchange = (e) => {
+      weather?.setOverride(e.target.value);
+      if (map) weather?.setZoomLevel(map.getZoom());
     };
   }
 
@@ -3861,10 +4234,48 @@ function renderProfileModal() {
     return;
   }
 
-  // Overview screen: Large Level & XP bar + Center Travel Pet slot (+ or equipped pet) + Career summary
+  // Overview screen: Large Level & XP bar + Center Travel Pet slot + Daily Comeback Bonus & Daily Quests
   const doneRoads = state.completedRoads.length;
   const totalRoads = ROADS.length;
   const roadsPct = totalRoads ? Math.round((doneRoads / totalRoads) * 100) : 0;
+  const bonus = getDailyBonusStatus();
+  const bonusItem = findItem(bonus.reward.itemId);
+  const quests = getDailyQuests();
+
+  const dailyBonusHtml = !bonus.claimedToday
+    ? `
+      <div class="daily-bonus-card">
+        <div>
+          <div class="daily-bonus-title">🎁 Day ${bonus.nextDay} Comeback Bonus Ready!</div>
+          <div class="daily-bonus-sub">+${bonus.reward.xp} XP${bonusItem ? ` &amp; +${bonus.reward.qty} ${escapeHtml(bonusItem.name)}` : ''}</div>
+        </div>
+        <button id="claim-daily-bonus-btn" class="daily-claim-btn" type="button">Claim</button>
+      </div>`
+    : `
+      <div class="daily-bonus-card" style="opacity:0.78;">
+        <div>
+          <div class="daily-bonus-title">✓ Day ${bonus.nextDay} Bonus Claimed</div>
+          <div class="daily-bonus-sub">Come back tomorrow for Day ${(bonus.nextDay % 7) + 1} rewards!</div>
+        </div>
+      </div>`;
+
+  const questsHtml = `
+    <div class="daily-quests-box">
+      <div class="daily-quests-title">⚡ Today’s Explorer Quests</div>
+      ${quests.map((q) => {
+        const rewardItem = findItem(q.itemId);
+        return `
+          <div class="daily-quest-row">
+            <div>
+              <div class="daily-quest-name">${escapeHtml(q.title)} · ${Math.min(q.current, q.target)}/${q.target} ${escapeHtml(q.unit)}</div>
+              <div class="daily-quest-meta">${escapeHtml(q.desc)} · +${q.xp} XP${rewardItem ? ` + ${rewardItem.icon}` : ''}</div>
+            </div>
+            <button class="daily-quest-btn" type="button" data-claim-quest="${escapeHtml(q.id)}" ${(!q.done || q.claimed) ? 'disabled' : ''}>
+              ${q.claimed ? 'Done ✓' : q.done ? 'Claim' : 'In Progress'}
+            </button>
+          </div>`;
+      }).join('')}
+    </div>`;
 
   body.innerHTML = `
     <div class="profile-hero">
@@ -3898,6 +4309,9 @@ function renderProfileModal() {
       <div class="profile-pet-sub">${equippedPet ? `${escapeHtml(equippedPet.species)} · Tap to change` : `Tap to view unlockable pets (${unlockedPets.size}/${TRAVEL_PETS.length})`}</div>
     </div>
 
+    ${dailyBonusHtml}
+    ${questsHtml}
+
     <div class="profile-mini-grid">
       <div class="profile-mini-stat">
         <div class="profile-mini-val">${doneRoads} (${roadsPct}%)</div>
@@ -3919,6 +4333,16 @@ function renderProfileModal() {
   body.querySelector('#open-travel-pets-btn')?.addEventListener('click', () => {
     profileModalView = 'pets';
     renderProfileModal();
+  });
+  body.querySelector('#claim-daily-bonus-btn')?.addEventListener('click', () => {
+    claimDailyBonus();
+    renderProfileModal();
+  });
+  body.querySelectorAll('[data-claim-quest]').forEach((btn) => {
+    btn.onclick = () => {
+      claimDailyQuest(btn.dataset.claimQuest);
+      renderProfileModal();
+    };
   });
   body.querySelector('#profile-open-stats-btn')?.addEventListener('click', () => {
     closeProfileModal();
@@ -4006,17 +4430,29 @@ function bindEvents() {
     });
   }
 
+  // Full-Screen Level-Up Celebration Pop-up
+  const closeLevelUpBtn = $('close-levelup-modal-btn');
+  if (closeLevelUpBtn) closeLevelUpBtn.onclick = closeLevelUpModal;
+  const levelUpModal = $('levelup-modal');
+  if (levelUpModal) {
+    levelUpModal.addEventListener('click', (e) => {
+      if (e.target === levelUpModal) closeLevelUpModal();
+    });
+  }
+
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      closeLevelUpModal();
       closeProfileModal();
       closeNodeModal();
       closeItemsModal();
     }
   });
 
-  // Compass button resets orbit camera smoothly back to North & requests sensor permissions
+  // Compass button re-aligns camera smoothly to walking direction (or North) & clears manual orbit lock
   $('compass-btn').onclick = async () => {
     soundEngine.unlock();
+    manualOrbitUntilMs = 0;
     if (Math.abs(cameraYawDeg) > 0.5) {
       setCameraYaw(0, false);
     }
