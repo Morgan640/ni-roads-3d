@@ -10,7 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="NI Roads 3D" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.tile-cyclosm.openstreetmap.fr https://*.tile.opentopomap.org https://unpkg.com; connect-src 'self' https://api.open-meteo.com https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee; worker-src 'self'; manifest-src 'self'; form-action 'self'; object-src 'none'; base-uri 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://unpkg.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://tile.openstreetmap.org https://*.tile.openstreetmap.org https://server.arcgisonline.com https://*.tile-cyclosm.openstreetmap.fr https://*.tile.opentopomap.org https://unpkg.com; connect-src 'self' https://*.supabase.co https://api.open-meteo.com https://overpass-api.de https://overpass.kumi.systems https://overpass.private.coffee; worker-src 'self'; manifest-src 'self'; form-action 'self'; object-src 'none'; base-uri 'self';" />
 
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./assets/favicon.png" />
@@ -399,7 +399,7 @@
               </div>
             </label>
             <button id="login-submit-btn" class="btn-primary auth-submit" type="submit">Log In &amp; Keep Progress</button>
-            <button id="goto-forgot-btn" class="auth-link-btn" type="button">Forgot password? Reset with recovery code</button>
+            <button id="goto-forgot-btn" class="auth-link-btn" type="button">Forgot password? Reset via email</button>
           </form>
 
           <!-- Sign Up Form -->
@@ -424,44 +424,44 @@
             <button id="signup-submit-btn" class="btn-primary auth-submit" type="submit">Create Account</button>
           </form>
 
-          <!-- Forgot Password / Reset Form -->
-          <form id="auth-forgot-form" class="auth-form hidden" autocomplete="off">
-            <p class="auth-helper">Enter your account email and the 16-character Recovery Code given when you signed up.</p>
+          <!-- Forgot Password / Email Reset Form -->
+          <form id="auth-forgot-form" class="auth-form hidden" autocomplete="on">
+            <p class="auth-helper">Enter your account email and we’ll send you a secure password reset link.</p>
+            <div id="forgot-sent-msg" class="acct-security-msg ok hidden" role="status"></div>
             <label class="auth-field">
               <span>Email</span>
-              <input id="forgot-email" type="email" inputmode="email" placeholder="you@example.com" required />
+              <input id="forgot-email" type="email" inputmode="email" autocomplete="email" placeholder="you@example.com" required />
             </label>
-            <label class="auth-field">
-              <span>Recovery Code</span>
-              <input id="forgot-code" type="text" maxlength="24" placeholder="XXXX-XXXX-XXXX-XXXX" class="code-input" required />
-            </label>
+            <button id="forgot-submit-btn" class="btn-primary auth-submit" type="submit">Send Reset Email</button>
+            <button id="back-to-login-btn" class="auth-link-btn" type="button">← Back to Log In</button>
+          </form>
+
+          <!-- Set New Password Form (opened automatically when clicking the email reset link) -->
+          <form id="auth-new-password-form" class="auth-form hidden" autocomplete="off">
+            <p class="auth-helper">Reset link verified! Choose a strong new password for your account.</p>
             <label class="auth-field">
               <span>New Password (min 8 chars)</span>
               <div class="pw-wrap">
-                <input id="forgot-new-password" type="password" minlength="8" autocomplete="new-password" placeholder="Choose a new password" required />
-                <button class="pw-eye" type="button" data-toggle-pw="forgot-new-password" aria-label="Show password">👁</button>
+                <input id="reset-new-password" type="password" minlength="8" autocomplete="new-password" placeholder="Choose a new password" required />
+                <button class="pw-eye" type="button" data-toggle-pw="reset-new-password" aria-label="Show password">👁</button>
               </div>
-              <div class="strength-track"><div id="forgot-strength-fill" class="strength-fill"></div></div>
-              <span id="forgot-strength-label" class="strength-label">Min 8 characters</span>
+              <div class="strength-track"><div id="reset-strength-fill" class="strength-fill"></div></div>
+              <span id="reset-strength-label" class="strength-label">Min 8 characters</span>
             </label>
-            <button id="forgot-submit-btn" class="btn-primary auth-submit" type="submit">Reset Password</button>
+            <button id="reset-new-pw-submit-btn" class="btn-primary auth-submit" type="submit">Save New Password</button>
           </form>
 
-          <!-- Recovery Code Confirmation View (shown after Sign Up, Reset, or Regeneration) -->
+          <!-- Email Verification / Account Notice View -->
           <div id="auth-recovery-view" class="auth-recovery hidden">
-            <div class="recovery-badge">✓ Account Secured</div>
-            <h3>Save Your Recovery Code</h3>
-            <p class="auth-helper">You’ll need this one-time code if you ever forget your password. Only a salted hash is stored.</p>
-            <div id="recovery-code-display" class="recovery-box">XXXX-XXXX-XXXX-XXXX</div>
-            <div class="recovery-actions">
-              <button id="copy-recovery-btn" class="btn-ghost" type="button">Copy Code</button>
-              <button id="download-recovery-btn" class="btn-ghost" type="button">Download .txt</button>
-            </div>
-            <button id="recovery-continue-btn" class="btn-primary auth-submit" type="button">Start Exploring →</button>
+            <div class="recovery-badge">✓ Account Created</div>
+            <h3 id="recovery-view-title">Check Your Email</h3>
+            <p id="recovery-view-helper" class="auth-helper">We sent a confirmation link to your email address. Click it to activate your account and sync progress across devices.</p>
+            <div id="recovery-code-display" class="recovery-box hidden"></div>
+            <button id="recovery-continue-btn" class="btn-primary auth-submit" type="button">Continue →</button>
           </div>
 
           <p class="auth-note">
-            🔒 Secured with PBKDF2-SHA256 (210k rounds) &amp; random salts on this device. Stays logged in until you press Log Out. Tap <strong>&times;</strong> anytime to play as Guest.
+            ☁️ Cloud accounts &amp; progress sync securely with Supabase (with offline caching while walking). Tap <strong>&times;</strong> anytime to play as Guest.
           </p>
         </div>
       </div>

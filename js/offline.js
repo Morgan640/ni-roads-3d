@@ -19,6 +19,7 @@ const APP_SHELL_FILES = [
   './css/styles.css',
   './js/app.js',
   './js/auth.js',
+  './js/supabase.js',
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',

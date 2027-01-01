@@ -1,0 +1,404 @@
+/**
+ * Zero-dependency Supabase Auth & Cloud Profile Sync client for NI Roads 3D.
+ * Auto-discovers the Supabase project attached to Vercel via `/api/config`
+ * (or optional `window.__SUPABASE_CONFIG__`).
+ * Supports:
+ *  - Email + Password Sign Up & Log In
+ *  - Email Password Reset (`resetPasswordForEmail` + automatic `#type=recovery` link handling)
+ *  - Saving & restoring full user profile, game progress & Terms acceptance in `public.profiles`
+ *  - Live cloud Northern Ireland Leaderboard
+ */
+
+const SB_SESSION_KEY = 'ni_roads_supabase_session_v1';
+
+let sbUrl = '';
+let sbAnonKey = '';
+let sbReady = false;
+let pendingRecoveryToken = null;
+
+function cleanUrl(u) {
+  return String(u || '').trim().replace(/\/+$/, '');
+}
+
+export function isSupabaseEnabled() {
+  return Boolean(sbReady && sbUrl && sbAnonKey);
+}
+
+export function getPendingRecoveryToken() {
+  return pendingRecoveryToken;
+}
+
+export function clearPendingRecoveryToken() {
+  pendingRecoveryToken = null;
+}
+
+function loadStoredTokens() {
+  try {
+    const raw = localStorage.getItem(SB_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveStoredTokens(data) {
+  try {
+    if (!data) {
+      localStorage.removeItem(SB_SESSION_KEY);
+      return;
+    }
+    localStorage.setItem(SB_SESSION_KEY, JSON.stringify(data));
+  } catch (_) {}
+}
+
+function formatSupabaseSession(authData, fallbackDisplayName = '') {
+  const user = authData?.user || {};
+  const meta = user.user_metadata || {};
+  const displayName = String(meta.username || meta.display_name || fallbackDisplayName || user.email?.split('@')[0] || 'Explorer').trim();
+  const expiresIn = Number(authData?.expires_in) || 3600;
+  const expiresAt = Number(authData?.expires_at)
+    ? Number(authData.expires_at) * 1000
+    : Date.now() + expiresIn * 1000;
+
+  return {
+    userId: user.id,
+    email: user.email || '',
+    displayName,
+    username: displayName,
+    provider: 'supabase',
+    accessToken: authData?.access_token || '',
+    refreshToken: authData?.refresh_token || '',
+    expiresAt,
+    createdAt: Date.now()
+  };
+}
+
+function sbHeaders(accessToken = null, extra = {}) {
+  const h = {
+    apikey: sbAnonKey,
+    'Content-Type': 'application/json',
+    ...extra
+  };
+  if (accessToken) {
+    h.Authorization = `Bearer ${accessToken}`;
+  } else {
+    h.Authorization = `Bearer ${sbAnonKey}`;
+  }
+  return h;
+}
+
+async function sbFetchJson(path, options = {}) {
+  const res = await fetch(`${sbUrl}${path}`, options);
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch (_) {}
+  if (!res.ok) {
+    const msg = json?.msg || json?.error_description || json?.message || json?.error || `Request failed (${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return json;
+}
+
+/**
+ * Discover Supabase credentials from Vercel `/api/config` (or `window.__SUPABASE_CONFIG__`)
+ * and check the URL hash for an incoming Email Password Reset link (`#access_token=...&type=recovery`).
+ */
+export async function initSupabase() {
+  // Parse incoming Supabase auth redirect hash (e.g. password reset email click)
+  try {
+    const hash = window.location.hash || '';
+    if (hash.includes('access_token=')) {
+      const params = new URLSearchParams(hash.replace(/^#/, ''));
+      const type = params.get('type');
+      const accessToken = params.get('access_token');
+      const refreshToken = params.get('refresh_token');
+      if (type === 'recovery' && accessToken) {
+        pendingRecoveryToken = accessToken;
+        if (refreshToken) {
+          saveStoredTokens({
+            accessToken,
+            refreshToken,
+            expiresAt: Date.now() + 3000 * 1000
+          });
+        }
+        // Clean token out of browser address bar for security
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+  } catch (_) {}
+
+  // 1. Check inline window config if provided
+  if (typeof window !== 'undefined' && window.__SUPABASE_CONFIG__) {
+    const cfg = window.__SUPABASE_CONFIG__;
+    if (cfg.supabaseUrl && cfg.supabaseAnonKey) {
+      sbUrl = cleanUrl(cfg.supabaseUrl);
+      sbAnonKey = String(cfg.supabaseAnonKey).trim();
+      sbReady = true;
+      return true;
+    }
+  }
+
+  // 2. Auto-discover from Vercel `/api/config` serverless endpoint
+  try {
+    const res = await fetch('/api/config', { cache: 'no-store' });
+    if (res.ok) {
+      const cfg = await res.json();
+      if (cfg?.supabaseUrl && cfg?.supabaseAnonKey) {
+        sbUrl = cleanUrl(cfg.supabaseUrl);
+        sbAnonKey = String(cfg.supabaseAnonKey).trim();
+        sbReady = true;
+        return true;
+      }
+    }
+  } catch (_) {
+    // Static host (e.g. GitHub Pages or offline) without /api/config
+  }
+
+  sbReady = false;
+  return false;
+}
+
+export async function sbGetValidAccessToken() {
+  if (!isSupabaseEnabled()) return null;
+  const stored = loadStoredTokens();
+  if (!stored || !stored.accessToken) return null;
+
+  // Still fresh (with 60s buffer)
+  if (stored.expiresAt && Date.now() < stored.expiresAt - 60000) {
+    return stored.accessToken;
+  }
+  if (!stored.refreshToken) return stored.accessToken;
+
+  try {
+    const refreshed = await sbFetchJson('/auth/v1/token?grant_type=refresh_token', {
+      method: 'POST',
+      headers: sbHeaders(null),
+      body: JSON.stringify({ refresh_token: stored.refreshToken })
+    });
+    const next = formatSupabaseSession(refreshed, stored.displayName);
+    saveStoredTokens(next);
+    return next.accessToken;
+  } catch (_) {
+    return stored.accessToken;
+  }
+}
+
+export async function sbRestoreSession() {
+  if (!isSupabaseEnabled()) return null;
+  const stored = loadStoredTokens();
+  if (!stored || !stored.userId || !stored.accessToken) return null;
+  const token = await sbGetValidAccessToken();
+  if (!token) return null;
+  try {
+    const user = await sbFetchJson('/auth/v1/user', {
+      method: 'GET',
+      headers: sbHeaders(token)
+    });
+    const updated = loadStoredTokens() || stored;
+    const displayName = user?.user_metadata?.username || updated.displayName || user?.email?.split('@')[0] || 'Explorer';
+    const sess = {
+      ...updated,
+      userId: user.id,
+      email: user.email || updated.email || '',
+      displayName,
+      username: displayName,
+      provider: 'supabase'
+    };
+    saveStoredTokens(sess);
+    return sess;
+  } catch (err) {
+    if (err?.status === 401 || err?.status === 403) {
+      saveStoredTokens(null);
+      return null;
+    }
+    // Offline: keep cached session so user stays logged in while walking without signal!
+    return stored;
+  }
+}
+
+export async function sbSignUp({ displayName, email, password }) {
+  if (!isSupabaseEnabled()) throw new Error('Supabase is not connected.');
+  const cleanName = String(displayName || '').trim();
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (cleanName.length < 2) throw new Error('Please enter an Explorer Name (at least 2 characters).');
+  if (!cleanEmail.includes('@')) throw new Error('Please enter a valid email address.');
+  if (String(password || '').length < 8) throw new Error('Password must be at least 8 characters.');
+
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  const data = await sbFetchJson('/auth/v1/signup', {
+    method: 'POST',
+    headers: sbHeaders(null),
+    body: JSON.stringify({
+      email: cleanEmail,
+      password,
+      data: { username: cleanName, display_name: cleanName },
+      gotrue_meta_security: {},
+      options: { emailRedirectTo: redirectTo }
+    })
+  });
+
+  // If email confirmation is enabled in Supabase, access_token may be absent until email link clicked
+  if (!data?.access_token) {
+    return {
+      session: null,
+      needsEmailConfirmation: true,
+      email: cleanEmail
+    };
+  }
+
+  const session = formatSupabaseSession(data, cleanName);
+  saveStoredTokens(session);
+  return { session, needsEmailConfirmation: false };
+}
+
+export async function sbLogin({ email, password }) {
+  if (!isSupabaseEnabled()) throw new Error('Supabase is not connected.');
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const data = await sbFetchJson('/auth/v1/token?grant_type=password', {
+    method: 'POST',
+    headers: sbHeaders(null),
+    body: JSON.stringify({ email: cleanEmail, password })
+  });
+  const session = formatSupabaseSession(data);
+  saveStoredTokens(session);
+  return session;
+}
+
+export async function sbSendPasswordResetEmail(email) {
+  if (!isSupabaseEnabled()) {
+    throw new Error('Cloud email reset requires Supabase connection.');
+  }
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Please enter a valid email address.');
+  }
+  const redirectTo = `${window.location.origin}${window.location.pathname}`;
+  await sbFetchJson(`/auth/v1/recover?redirect_to=${encodeURIComponent(redirectTo)}`, {
+    method: 'POST',
+    headers: sbHeaders(null),
+    body: JSON.stringify({ email: cleanEmail })
+  });
+  return true;
+}
+
+export async function sbUpdatePassword(newPassword, tokenOverride = null) {
+  if (!isSupabaseEnabled()) throw new Error('Supabase is not connected.');
+  if (String(newPassword || '').length < 8) {
+    throw new Error('New password must be at least 8 characters.');
+  }
+  const token = tokenOverride || (await sbGetValidAccessToken());
+  if (!token) throw new Error('Your reset link expired. Please request a new reset email.');
+  const user = await sbFetchJson('/auth/v1/user', {
+    method: 'PUT',
+    headers: sbHeaders(token),
+    body: JSON.stringify({ password: newPassword })
+  });
+  pendingRecoveryToken = null;
+  const stored = loadStoredTokens();
+  const displayName = user?.user_metadata?.username || stored?.displayName || user?.email?.split('@')[0] || 'Explorer';
+  const session = {
+    ...(stored || {}),
+    userId: user.id,
+    email: user.email || '',
+    displayName,
+    username: displayName,
+    provider: 'supabase',
+    accessToken: token
+  };
+  saveStoredTokens(session);
+  return session;
+}
+
+export async function sbLogout() {
+  const token = loadStoredTokens()?.accessToken;
+  saveStoredTokens(null);
+  if (!isSupabaseEnabled() || !token) return;
+  try {
+    await fetch(`${sbUrl}/auth/v1/logout`, {
+      method: 'POST',
+      headers: sbHeaders(token)
+    });
+  } catch (_) {}
+}
+
+/**
+ * Upsert user profile, Terms acceptance timestamp, and full exploration state to Supabase `public.profiles`.
+ */
+export async function sbSaveProfile(session, state, termsAcceptedAt = null) {
+  if (!isSupabaseEnabled() || !session?.userId) return false;
+  const token = await sbGetValidAccessToken();
+  if (!token) return false;
+  try {
+    const payload = {
+      id: session.userId,
+      username: session.displayName || session.username || 'Explorer',
+      email: session.email || null,
+      xp: Number(state?.xp) || 0,
+      total_distance_km: Number(state?.totalDistanceKm) || 0,
+      completed_roads_count: Array.isArray(state?.completedRoads) ? state.completedRoads.length : 0,
+      state: state || {},
+      updated_at: new Date().toISOString()
+    };
+    if (termsAcceptedAt) {
+      payload.terms_accepted_at = termsAcceptedAt;
+    }
+    const res = await fetch(`${sbUrl}/rest/v1/profiles`, {
+      method: 'POST',
+      headers: sbHeaders(token, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(payload)
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function sbLoadProfile(userId) {
+  if (!isSupabaseEnabled() || !userId) return null;
+  const token = await sbGetValidAccessToken();
+  if (!token) return null;
+  try {
+    const rows = await sbFetchJson(`/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`, {
+      method: 'GET',
+      headers: sbHeaders(token)
+    });
+    return Array.isArray(rows) && rows.length ? rows[0] : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function sbDeleteProfile(userId) {
+  if (!isSupabaseEnabled() || !userId) return false;
+  const token = await sbGetValidAccessToken();
+  if (!token) return false;
+  try {
+    const res = await fetch(`${sbUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+      headers: sbHeaders(token)
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+export async function sbFetchLeaderboard(limit = 30) {
+  if (!isSupabaseEnabled()) return null;
+  try {
+    const token = (await sbGetValidAccessToken()) || null;
+    const rows = await sbFetchJson(
+      `/rest/v1/profiles?select=id,username,xp,total_distance_km,completed_roads_count&order=xp.desc&limit=${Math.min(50, limit)}`,
+      { method: 'GET', headers: sbHeaders(token) }
+    );
+    return Array.isArray(rows) ? rows : null;
+  } catch (_) {
+    return null;
+  }
+}
