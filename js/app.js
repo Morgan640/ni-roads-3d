@@ -5528,8 +5528,25 @@ function bindAuthEvents() {
     } catch (err) {
       showAuthError(err.message || 'Could not send password reset email.');
     } finally {
-      btn.disabled = false;
-      btn.textContent = 'Send Reset Email';
+      const sentOk = sentBox && !sentBox.classList.contains('hidden');
+      if (sentOk) {
+        let left = 60;
+        btn.disabled = true;
+        const timer = setInterval(() => {
+          left -= 1;
+          if (left <= 0) {
+            clearInterval(timer);
+            btn.disabled = false;
+            btn.textContent = 'Send Reset Email';
+          } else {
+            btn.textContent = `Resend in ${left}s`;
+          }
+        }, 1000);
+        btn.textContent = `Resend in ${left}s`;
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Send Reset Email';
+      }
     }
   };
 

@@ -131,7 +131,10 @@ async function sbFetchJson(path, options = {}) {
     json = text ? JSON.parse(text) : null;
   } catch (_) {}
   if (!res.ok) {
-    const msg = json?.msg || json?.error_description || json?.message || json?.error || `Request failed (${res.status})`;
+    let msg = json?.msg || json?.error_description || json?.message || json?.error || `Request failed (${res.status})`;
+    if (res.status === 429 || json?.error_code === 'over_email_send_rate_limit' || /rate limit/i.test(String(msg))) {
+      msg = 'Too many emails requested. Please wait a few minutes (or check your inbox for an earlier email) and try again.';
+    }
     const err = new Error(msg);
     err.status = res.status;
     throw err;
