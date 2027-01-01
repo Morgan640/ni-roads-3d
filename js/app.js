@@ -120,6 +120,21 @@ import {
   evaluatePasswordStrength,
   escapeHtml
 } from './auth.js';
+import {
+  initSupabase,
+  isSupabaseEnabled,
+  getPendingRecoveryToken,
+  clearPendingRecoveryToken,
+  sbRestoreSession,
+  sbSignUp,
+  sbLogin,
+  sbSendPasswordResetEmail,
+  sbUpdatePassword,
+  sbLogout,
+  sbSaveProfile,
+  sbLoadProfile,
+  sbDeleteProfile
+} from './supabase.js';
 
 // ── Map Themes (Free, no API key, no watermark) ──────────────────────────────
 const MAP_THEMES = [
@@ -192,9 +207,36 @@ if (currentSession) {
   state = loadState();
 }
 
+let cloudSyncTimer = null;
+
+function getTermsAcceptedAtIso() {
+  try {
+    return localStorage.getItem('ni_roads_terms_accepted_at_v1') || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function scheduleCloudProfileSync(immediate = false) {
+  if (!currentSession || currentSession.provider !== 'supabase' || !isSupabaseEnabled()) return;
+  if (cloudSyncTimer) clearTimeout(cloudSyncTimer);
+  if (immediate) {
+    cloudSyncTimer = null;
+    sbSaveProfile(currentSession, state, getTermsAcceptedAtIso()).catch(() => {});
+    return;
+  }
+  cloudSyncTimer = setTimeout(() => {
+    cloudSyncTimer = null;
+    if (currentSession?.provider === 'supabase' && isSupabaseEnabled()) {
+      sbSaveProfile(currentSession, state, getTermsAcceptedAtIso()).catch(() => {});
+    }
+  }, 2200);
+}
+
 function saveState(s) {
   if (currentSession) {
     saveAccountState(currentSession.userId, s);
+    scheduleCloudProfileSync(false);
   } else {
     _saveGuestState(s);
   }
@@ -4236,9 +4278,15 @@ function renderSettingsTab(body) {
 
   const logoutBtn = body.querySelector('#account-logout-btn');
   if (logoutBtn) {
-    logoutBtn.onclick = () => {
+    logoutBtn.onclick = async () => {
       clearTargetRoad();
-      if (currentSession) saveAccountState(currentSession.userId, state);
+      if (currentSession) {
+        saveAccountState(currentSession.userId, state);
+        if (currentSession.provider === 'supabase' && isSupabaseEnabled()) {
+          await sbSaveProfile(currentSession, state, getTermsAcceptedAtIso()).catch(() => {});
+          await sbLogout();
+        }
+      }
       logoutUser();
       currentSession = null;
       sessionRoadsCompleted = 0;
@@ -4262,6 +4310,9 @@ function renderSettingsTab(body) {
   const toggleRecBtn = body.querySelector('#toggle-rec-form-btn');
   const pwForm = body.querySelector('#acct-change-pw-form');
   const recForm = body.querySelector('#acct-regen-rec-form');
+  if (toggleRecBtn && currentSession?.provider === 'supabase') {
+    toggleRecBtn.classList.add('hidden');
+  }
   if (togglePwBtn && pwForm) {
     togglePwBtn.onclick = () => {
       pwForm.classList.toggle('hidden');
@@ -4283,14 +4334,19 @@ function renderSettingsTab(body) {
       btn.disabled = true;
       btn.textContent = 'Updating…';
       try {
-        currentSession = await changePassword({
-          userId: currentSession.userId,
-          currentPassword: body.querySelector('#acct-curr-pw').value,
-          newPassword: body.querySelector('#acct-new-pw').value
-        });
+        const newPw = body.querySelector('#acct-new-pw').value;
+        if (currentSession.provider === 'supabase' && isSupabaseEnabled()) {
+          currentSession = await sbUpdatePassword(newPw);
+        } else {
+          currentSession = await changePassword({
+            userId: currentSession.userId,
+            currentPassword: body.querySelector('#acct-curr-pw').value,
+            newPassword: newPw
+          });
+        }
         body.querySelector('#acct-curr-pw').value = '';
         body.querySelector('#acct-new-pw').value = '';
-        msg.textContent = 'Password updated and session refreshed.';
+        msg.textContent = 'Password updated successfully.';
         msg.className = 'acct-security-msg ok';
       } catch (err) {
         msg.textContent = err.message || 'Could not update password.';
@@ -4339,16 +4395,20 @@ function renderSettingsTab(body) {
 
   const deleteAcctBtn = body.querySelector('#account-delete-btn');
   if (deleteAcctBtn && currentSession) {
-    deleteAcctBtn.onclick = () => {
+    deleteAcctBtn.onclick = async () => {
       const ok = window.confirm(
-        `Permanently delete account "${currentSession.username}" and all saved exploration progress on this device? This cannot be undone.`
+        `Permanently delete account "${currentSession.displayName || currentSession.username}" and all saved exploration progress? This cannot be undone.`
       );
       if (!ok) return;
+      if (currentSession.provider === 'supabase' && isSupabaseEnabled()) {
+        await sbDeleteProfile(currentSession.userId).catch(() => {});
+        await sbLogout();
+      }
       deleteAccount(currentSession.userId);
       currentSession = null;
       state = createDefaultState();
       ensureDailyChallenge(state, ROADS);
-      applyStateToUi();
+      applyStateToUI();
       closeDrawer();
       openAuthGate('login');
       showToast({
@@ -5208,6 +5268,8 @@ function showAuthError(msg) {
 function setAuthTab(tab) {
   showAuthError('');
   $('auth-recovery-view')?.classList.add('hidden');
+  $('auth-new-password-form')?.classList.add('hidden');
+  $('forgot-sent-msg')?.classList.add('hidden');
   $('auth-tabs')?.classList.remove('hidden');
   document.querySelectorAll('.auth-tab').forEach((b) => {
     const active = b.dataset.authTab === tab;
@@ -5224,27 +5286,72 @@ function openAuthGate(tab = 'login') {
   $('auth-gate')?.classList.remove('hidden');
 }
 
+function openNewPasswordView() {
+  showAuthError('');
+  $('auth-tabs')?.classList.add('hidden');
+  $('auth-login-form')?.classList.add('hidden');
+  $('auth-signup-form')?.classList.add('hidden');
+  $('auth-forgot-form')?.classList.add('hidden');
+  $('auth-recovery-view')?.classList.add('hidden');
+  $('auth-new-password-form')?.classList.remove('hidden');
+  $('auth-gate')?.classList.remove('hidden');
+}
+
 function closeAuthGate() {
   $('auth-gate')?.classList.add('hidden');
   $('auth-tabs')?.classList.remove('hidden');
   showAuthError('');
 }
 
-function showRecoveryView(code) {
+function showEmailNoticeView(title, helperText, code = null) {
   showAuthError('');
   $('auth-tabs')?.classList.add('hidden');
   $('auth-login-form')?.classList.add('hidden');
   $('auth-signup-form')?.classList.add('hidden');
   $('auth-forgot-form')?.classList.add('hidden');
-  $('recovery-code-display').textContent = code;
+  $('auth-new-password-form')?.classList.add('hidden');
+  if ($('recovery-view-title')) $('recovery-view-title').textContent = title;
+  if ($('recovery-view-helper')) $('recovery-view-helper').textContent = helperText;
+  const codeBox = $('recovery-code-display');
+  if (codeBox) {
+    if (code) {
+      codeBox.textContent = code;
+      codeBox.classList.remove('hidden');
+    } else {
+      codeBox.classList.add('hidden');
+    }
+  }
   $('auth-recovery-view')?.classList.remove('hidden');
+  $('auth-gate')?.classList.remove('hidden');
 }
 
-function applyAuthenticatedSession(session, isNewAccount = false) {
+function showRecoveryView(code) {
+  showEmailNoticeView(
+    'Save Your Recovery Code',
+    'Keep this one-time code safe in case you use offline local mode.',
+    code
+  );
+}
+
+async function applyAuthenticatedSession(session, isNewAccount = false) {
   const guestSnapshot = sanitizeState(state);
   currentSession = session;
-  const acctRaw = loadAccountState(session.userId);
-  const acctState = acctRaw ? sanitizeState(acctRaw) : null;
+
+  // Load local cached account state + Supabase cloud profile (when connected)
+  const localAcctRaw = loadAccountState(session.userId);
+  let acctState = localAcctRaw ? sanitizeState(localAcctRaw) : null;
+
+  if (session.provider === 'supabase' && isSupabaseEnabled()) {
+    const cloudProfile = await sbLoadProfile(session.userId).catch(() => null);
+    if (cloudProfile?.state && typeof cloudProfile.state === 'object' && Object.keys(cloudProfile.state).length > 0) {
+      const cloudSanitized = sanitizeState(cloudProfile.state);
+      acctState = acctState ? sanitizeState(mergeStates(cloudSanitized, acctState)) : cloudSanitized;
+    }
+    if (cloudProfile?.username && !session.displayName) {
+      session.displayName = cloudProfile.username;
+      session.username = cloudProfile.username;
+    }
+  }
 
   // Losslessly merge current guest progress with any saved account progress!
   if (isNewAccount) {
@@ -5259,20 +5366,22 @@ function applyAuthenticatedSession(session, isNewAccount = false) {
 
   ensureDailyChallenge(state, ROADS);
   saveAccountState(session.userId, state);
+  scheduleCloudProfileSync(true);
   // Clear guest buffer after migrating so future accounts on this device never inherit this user's progress
   clearGuestState();
   applyStateToUI();
 
   showToast({
     type: 'achievement',
-    icon: '🔒',
+    icon: session.provider === 'supabase' ? '☁️' : '🔒',
     kicker: isNewAccount ? 'Account Created' : 'Welcome Back',
     title: `Signed in as ${session.displayName}`,
-    meta: 'All explored progress kept & stays logged in'
+    meta: session.provider === 'supabase' ? 'Profile & progress synced to Supabase cloud' : 'All explored progress kept & stays logged in'
   });
 }
 
 function updateStrengthUI(inputEl, fillEl, labelEl, emailVal = '') {
+  if (!inputEl || !fillEl || !labelEl) return;
   const { score, label, ok } = evaluatePasswordStrength(inputEl.value, emailVal);
   const pct = inputEl.value.length === 0 ? 0 : ok ? Math.min(100, (score + 1) * 25) : 18;
   fillEl.style.width = `${pct}%`;
@@ -5284,7 +5393,7 @@ function bindAuthEvents() {
   const gate = $('auth-gate');
   if (!gate) return;
 
-  // Exit X button — play immediately as Guest (unless already logged in viewing a rotated recovery code)
+  // Exit X button — play immediately as Guest
   $('auth-close-btn').onclick = () => {
     if (!currentSession) dismissAuthAsGuest();
     closeAuthGate();
@@ -5295,6 +5404,9 @@ function bindAuthEvents() {
     btn.onclick = () => setAuthTab(btn.dataset.authTab);
   });
   $('goto-forgot-btn').onclick = () => setAuthTab('forgot');
+  if ($('back-to-login-btn')) {
+    $('back-to-login-btn').onclick = () => setAuthTab('login');
+  }
 
   // Show/hide password toggles
   gate.querySelectorAll('[data-toggle-pw]').forEach((eyeBtn) => {
@@ -5317,14 +5429,14 @@ function bindAuthEvents() {
   $('signup-password').oninput = refreshSignupStrength;
   $('signup-email').oninput = refreshSignupStrength;
 
-  const refreshForgotStrength = () => updateStrengthUI(
-    $('forgot-new-password'),
-    $('forgot-strength-fill'),
-    $('forgot-strength-label'),
-    $('forgot-email').value
-  );
-  $('forgot-new-password').oninput = refreshForgotStrength;
-  $('forgot-email').oninput = refreshForgotStrength;
+  if ($('reset-new-password')) {
+    $('reset-new-password').oninput = () => updateStrengthUI(
+      $('reset-new-password'),
+      $('reset-strength-fill'),
+      $('reset-strength-label'),
+      currentSession?.email || ''
+    );
+  }
 
   // Log In submit
   $('auth-login-form').onsubmit = async (e) => {
@@ -5334,12 +5446,16 @@ function bindAuthEvents() {
     btn.disabled = true;
     btn.textContent = 'Signing in…';
     try {
-      const session = await login({
-        email: $('login-email').value,
-        password: $('login-password').value
-      });
+      const email = $('login-email').value;
+      const password = $('login-password').value;
+      let session;
+      if (isSupabaseEnabled()) {
+        session = await sbLogin({ email, password });
+      } else {
+        session = await login({ email, password });
+      }
       $('login-password').value = '';
-      applyAuthenticatedSession(session, false);
+      await applyAuthenticatedSession(session, false);
       closeAuthGate();
     } catch (err) {
       showAuthError(err.message || 'Could not log in.');
@@ -5355,16 +5471,29 @@ function bindAuthEvents() {
     showAuthError('');
     const btn = $('signup-submit-btn');
     btn.disabled = true;
-    btn.textContent = 'Securing account…';
+    btn.textContent = 'Creating account…';
     try {
-      const { session, recoveryCode } = await signUp({
-        displayName: $('signup-name').value,
-        email: $('signup-email').value,
-        password: $('signup-password').value
-      });
-      $('signup-password').value = '';
-      applyAuthenticatedSession(session, true);
-      showRecoveryView(recoveryCode);
+      const displayName = $('signup-name').value;
+      const email = $('signup-email').value;
+      const password = $('signup-password').value;
+      if (isSupabaseEnabled()) {
+        const res = await sbSignUp({ displayName, email, password });
+        $('signup-password').value = '';
+        if (res.needsEmailConfirmation) {
+          showEmailNoticeView(
+            'Check Your Email',
+            `We sent a confirmation link to ${res.email}. Click it to verify your account, then log in to sync your progress to Supabase.`
+          );
+        } else if (res.session) {
+          await applyAuthenticatedSession(res.session, true);
+          closeAuthGate();
+        }
+      } else {
+        const { session } = await signUp({ displayName, email, password });
+        $('signup-password').value = '';
+        await applyAuthenticatedSession(session, true);
+        closeAuthGate();
+      }
     } catch (err) {
       showAuthError(err.message || 'Could not create account.');
     } finally {
@@ -5373,63 +5502,60 @@ function bindAuthEvents() {
     }
   };
 
-  // Forgot Password / Reset submit
+  // Forgot Password — Send Reset Email via Supabase
   $('auth-forgot-form').onsubmit = async (e) => {
     e.preventDefault();
     showAuthError('');
+    const sentBox = $('forgot-sent-msg');
+    sentBox?.classList.add('hidden');
     const btn = $('forgot-submit-btn');
     btn.disabled = true;
-    btn.textContent = 'Resetting password…';
+    btn.textContent = 'Sending reset email…';
     try {
-      const { session, newRecoveryCode } = await resetPasswordWithRecoveryCode({
-        email: $('forgot-email').value,
-        recoveryCode: $('forgot-code').value,
-        newPassword: $('forgot-new-password').value
-      });
-      $('forgot-code').value = '';
-      $('forgot-new-password').value = '';
-      applyAuthenticatedSession(session, false);
-      showRecoveryView(newRecoveryCode);
+      const email = $('forgot-email').value.trim();
+      await sbSendPasswordResetEmail(email);
+      if (sentBox) {
+        sentBox.textContent = `✓ Password reset email sent to ${email}. Check your inbox and click the link to set a new password.`;
+        sentBox.classList.remove('hidden');
+      }
     } catch (err) {
-      showAuthError(err.message || 'Could not reset password.');
+      showAuthError(err.message || 'Could not send password reset email.');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Reset Password';
+      btn.textContent = 'Send Reset Email';
     }
   };
 
-  // Recovery code copy, download & continue
-  $('copy-recovery-btn').onclick = async () => {
-    const code = $('recovery-code-display').textContent;
-    try {
-      await navigator.clipboard.writeText(code);
-      $('copy-recovery-btn').textContent = 'Copied ✓';
-      setTimeout(() => { $('copy-recovery-btn').textContent = 'Copy Code'; }, 2000);
-    } catch (_) {
-      showAuthError('Select and copy the code above manually.');
-    }
-  };
-  $('download-recovery-btn').onclick = () => {
-    const code = $('recovery-code-display').textContent;
-    const acctEmail = currentSession?.email || '';
-    const txt = [
-      'NI Roads 3D — Account Recovery Code',
-      '===================================',
-      acctEmail ? `Account: ${acctEmail}` : '',
-      `Recovery Code: ${code}`,
-      `Saved: ${new Date().toISOString().slice(0, 10)}`,
-      '',
-      'Keep this code private and safe.',
-      'You need it to reset your password if you forget it.'
-    ].filter(Boolean).join('\n');
-    const blob = new Blob([txt], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'ni-roads-3d-recovery-code.txt';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
+  // Set New Password after clicking Supabase password-reset email link
+  if ($('auth-new-password-form')) {
+    $('auth-new-password-form').onsubmit = async (e) => {
+      e.preventDefault();
+      showAuthError('');
+      const btn = $('reset-new-pw-submit-btn');
+      btn.disabled = true;
+      btn.textContent = 'Saving password…';
+      try {
+        const newPw = $('reset-new-password').value;
+        const session = await sbUpdatePassword(newPw, getPendingRecoveryToken());
+        clearPendingRecoveryToken();
+        $('reset-new-password').value = '';
+        await applyAuthenticatedSession(session, false);
+        closeAuthGate();
+        showToast({
+          type: 'achievement',
+          icon: '🔑',
+          kicker: 'Password Updated',
+          title: 'Your new password has been saved!'
+        });
+      } catch (err) {
+        showAuthError(err.message || 'Could not save new password.');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Save New Password';
+      }
+    };
+  }
+
   $('recovery-continue-btn').onclick = () => closeAuthGate();
 }
 
@@ -5546,6 +5672,7 @@ function initTermsGate(onAccepted) {
     agreeBtn.onclick = () => {
       try {
         localStorage.setItem(TERMS_ACCEPTED_KEY, '1');
+        localStorage.setItem('ni_roads_terms_accepted_at_v1', new Date().toISOString());
       } catch (_) {}
       document.body.classList.remove('terms-locked');
       gate.classList.add('hidden');
@@ -5557,6 +5684,7 @@ function initTermsGate(onAccepted) {
           buildings3d?.scheduleRender();
         }, 60);
       }
+      scheduleCloudProfileSync(true);
       onAccepted?.();
     };
   }
@@ -5567,6 +5695,9 @@ function bootstrap() {
   if (!hasAcceptedTerms()) {
     document.body.classList.add('terms-locked');
   }
+
+  // Initialize Supabase auto-discovery (/api/config on Vercel) & detect email reset links
+  const supabaseReadyPromise = initSupabase().catch(() => false);
 
   setSplashProgress(22, 'Initializing 3D map & camera…');
   soundEngine.setEnabled(state.settings.soundEnabled);
@@ -5659,7 +5790,7 @@ function bootstrap() {
   updateHudStats();
   const roadsPromise = Promise.resolve(loadLocalRoadsNetwork(false)).catch(() => {});
 
-  const startGameplayAfterTerms = () => {
+  const startGameplayAfterTerms = async () => {
     // Automatically start GPS tracking only after user accepts Terms & Conditions
     sensors.startGps();
     const activateSensorsSilently = () => {
@@ -5669,17 +5800,34 @@ function bootstrap() {
     document.addEventListener('pointerdown', activateSensorsSilently, { once: true, passive: true });
     document.addEventListener('touchstart', activateSensorsSilently, { once: true, passive: true });
 
+    await supabaseReadyPromise;
+
+    // If user arrived by clicking a Supabase password-reset email link, open Set New Password immediately!
+    if (getPendingRecoveryToken()) {
+      openNewPasswordView();
+      return;
+    }
+
+    // Restore Supabase cloud session if connected
+    if (isSupabaseEnabled()) {
+      const sbSess = await sbRestoreSession().catch(() => null);
+      if (sbSess) {
+        await applyAuthenticatedSession(sbSess, false);
+        return;
+      }
+    }
+
     // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
     if (!currentSession && !isGuestDismissed()) {
       openAuthGate('login');
-    } else if (currentSession) {
-      // Cryptographically verify session token hash (upgrades legacy sessions without logging out)
+    } else if (currentSession && currentSession.provider !== 'supabase') {
+      // Cryptographically verify local session token hash
       verifyActiveSession().then((verified) => {
         if (!verified && currentSession) {
           currentSession = null;
           state = createDefaultState();
           ensureDailyChallenge(state, ROADS);
-          applyStateToUi();
+          applyStateToUI();
           openAuthGate('login');
         }
       });

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v29';
+const CACHE_NAME = 'ni-roads-v30';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
@@ -11,6 +11,7 @@ const STATIC_ASSETS = [
   './css/styles.css',
   './js/app.js',
   './js/auth.js',
+  './js/supabase.js',
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',
@@ -65,6 +66,12 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // Never cache Supabase auth/db or Vercel /api/ config calls
+  if (url.pathname.startsWith('/api/') || url.hostname.endsWith('.supabase.co')) {
+    event.respondWith(fetch(request));
+    return;
+  }
 
   // Keep live weather & Overpass API fresh from network (fallback to cache offline)
   if (url.hostname.includes('open-meteo.com') || url.hostname.includes('overpass')) {
