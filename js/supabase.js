@@ -10,14 +10,35 @@
  */
 
 const SB_SESSION_KEY = 'ni_roads_supabase_session_v1';
+const SB_PENDING_RECOVERY_KEY = 'ni_roads_pending_recovery_v1';
 
 let sbUrl = '';
 let sbAnonKey = '';
 let sbReady = false;
 let pendingRecoveryToken = null;
+let pendingRecoveryTokenHash = null;
+let pendingRecoveryError = null;
 
 function cleanUrl(u) {
   return String(u || '').trim().replace(/\/+$/, '');
+}
+
+function loadSessionRecoveryToken() {
+  try {
+    return sessionStorage.getItem(SB_PENDING_RECOVERY_KEY) || null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveSessionRecoveryToken(token) {
+  try {
+    if (!token) {
+      sessionStorage.removeItem(SB_PENDING_RECOVERY_KEY);
+    } else {
+      sessionStorage.setItem(SB_PENDING_RECOVERY_KEY, token);
+    }
+  } catch (_) {}
 }
 
 export function isSupabaseEnabled() {
@@ -25,11 +46,24 @@ export function isSupabaseEnabled() {
 }
 
 export function getPendingRecoveryToken() {
+  if (!pendingRecoveryToken) {
+    pendingRecoveryToken = loadSessionRecoveryToken();
+  }
   return pendingRecoveryToken;
 }
 
 export function clearPendingRecoveryToken() {
   pendingRecoveryToken = null;
+  pendingRecoveryTokenHash = null;
+  saveSessionRecoveryToken(null);
+}
+
+export function getPendingRecoveryError() {
+  return pendingRecoveryError;
+}
+
+export function clearPendingRecoveryError() {
+  pendingRecoveryError = null;
 }
 
 function loadStoredTokens() {
@@ -105,33 +139,159 @@ async function sbFetchJson(path, options = {}) {
   return json;
 }
 
-/**
- * Discover Supabase credentials from Vercel `/api/config` (or `window.__SUPABASE_CONFIG__`)
- * and check the URL hash for an incoming Email Password Reset link (`#access_token=...&type=recovery`).
- */
-export async function initSupabase() {
-  // Parse incoming Supabase auth redirect hash (e.g. password reset email click)
+function parseCombinedAuthParams() {
+  const merged = new URLSearchParams();
   try {
-    const hash = window.location.hash || '';
-    if (hash.includes('access_token=')) {
-      const params = new URLSearchParams(hash.replace(/^#/, ''));
-      const type = params.get('type');
-      const accessToken = params.get('access_token');
-      const refreshToken = params.get('refresh_token');
-      if (type === 'recovery' && accessToken) {
-        pendingRecoveryToken = accessToken;
-        if (refreshToken) {
-          saveStoredTokens({
-            accessToken,
-            refreshToken,
-            expiresAt: Date.now() + 3000 * 1000
-          });
-        }
-        // Clean token out of browser address bar for security
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const search = window.location.search || '';
+    if (search) {
+      const sp = new URLSearchParams(search.replace(/^\?/, ''));
+      for (const [k, v] of sp.entries()) merged.set(k, v);
+    }
+    const rawHash = window.location.hash || '';
+    if (rawHash) {
+      // Handle #access_token=..., #/access_token=..., #?access_token=...
+      const cleanedHash = rawHash.replace(/^#[/?]*/, '');
+      if (cleanedHash.includes('=')) {
+        const hp = new URLSearchParams(cleanedHash);
+        for (const [k, v] of hp.entries()) merged.set(k, v);
       }
     }
   } catch (_) {}
+  return merged;
+}
+
+function cleanAuthParamsFromUrl() {
+  try {
+    const url = new URL(window.location.href);
+    const keysToStrip = [
+      'access_token',
+      'refresh_token',
+      'expires_at',
+      'expires_in',
+      'token_type',
+      'type',
+      'token_hash',
+      'token',
+      'code',
+      'error',
+      'error_code',
+      'error_description'
+    ];
+    keysToStrip.forEach((k) => url.searchParams.delete(k));
+    const cleanSearch = url.searchParams.toString();
+    const nextUrl = `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`;
+    window.history.replaceState(null, '', nextUrl);
+  } catch (_) {}
+}
+
+/**
+ * Inspect current URL hash & query string for Supabase password-reset redirects:
+ *  - Implicit hash: `#access_token=...&type=recovery`
+ *  - Token hash query/hash: `?token_hash=...&type=recovery` (or `?token=...&type=recovery`)
+ *  - Auth error redirect: `#error=access_denied&error_code=otp_expired&error_description=...`
+ */
+export function captureRecoveryFromUrl() {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = parseCombinedAuthParams();
+    const type = String(params.get('type') || '').toLowerCase();
+    const accessToken = params.get('access_token');
+    const refreshToken = params.get('refresh_token');
+    const tokenHash = params.get('token_hash') || params.get('token');
+    const error = params.get('error');
+    const errorCode = params.get('error_code');
+    const errorDesc = params.get('error_description');
+
+    if (error || errorCode) {
+      if (errorCode === 'otp_expired' || /expired|invalid/i.test(String(errorDesc || ''))) {
+        pendingRecoveryError = 'That password reset link has expired or was already opened. Enter your email below to send a fresh reset link.';
+      } else {
+        pendingRecoveryError = String(errorDesc || error || 'Could not verify your reset link. Please request a new reset email.');
+      }
+      cleanAuthParamsFromUrl();
+      return false;
+    }
+
+    if (accessToken && (type === 'recovery' || params.get('reset') === '1')) {
+      pendingRecoveryToken = accessToken;
+      saveSessionRecoveryToken(accessToken);
+      if (refreshToken) {
+        saveStoredTokens({
+          accessToken,
+          refreshToken,
+          expiresAt: Date.now() + 3000 * 1000
+        });
+      }
+      cleanAuthParamsFromUrl();
+      return true;
+    }
+
+    if (tokenHash && type === 'recovery') {
+      pendingRecoveryTokenHash = tokenHash;
+      cleanAuthParamsFromUrl();
+      return true;
+    }
+
+    if (params.get('code')) {
+      pendingRecoveryError = 'Please request a fresh password reset email from this browser and open the link again.';
+      cleanAuthParamsFromUrl();
+      return false;
+    }
+  } catch (_) {}
+  return Boolean(getPendingRecoveryToken());
+}
+
+// Capture immediately on module load before any redirects or SPA state changes
+captureRecoveryFromUrl();
+
+/**
+ * Exchange a `?token_hash=...&type=recovery` link with Supabase `/auth/v1/verify`
+ * to obtain an access token for updating the user's password.
+ */
+async function exchangePendingTokenHashIfNeeded() {
+  if (!pendingRecoveryTokenHash || !isSupabaseEnabled()) return false;
+  const hashToVerify = pendingRecoveryTokenHash;
+  pendingRecoveryTokenHash = null;
+  try {
+    const data = await sbFetchJson('/auth/v1/verify', {
+      method: 'POST',
+      headers: sbHeaders(null),
+      body: JSON.stringify({
+        token_hash: hashToVerify,
+        type: 'recovery'
+      })
+    });
+    if (data?.access_token) {
+      pendingRecoveryToken = data.access_token;
+      saveSessionRecoveryToken(data.access_token);
+      if (data.refresh_token) {
+        saveStoredTokens(formatSupabaseSession(data));
+      }
+      return true;
+    }
+    pendingRecoveryError = 'That password reset link has expired or was already used. Please request a new reset email.';
+    return false;
+  } catch (err) {
+    pendingRecoveryError = err?.message || 'That password reset link has expired or was already used. Please request a new reset email.';
+    return false;
+  }
+}
+
+export async function processUrlRecovery() {
+  captureRecoveryFromUrl();
+  if (pendingRecoveryTokenHash && isSupabaseEnabled()) {
+    await exchangePendingTokenHashIfNeeded();
+  }
+  return Boolean(getPendingRecoveryToken());
+}
+
+/**
+ * Discover Supabase credentials from Vercel `/api/config` (or `window.__SUPABASE_CONFIG__`)
+ * and check the URL for an incoming Email Password Reset link (`#access_token=...&type=recovery`
+ * or `?token_hash=...&type=recovery`).
+ */
+export async function initSupabase() {
+  captureRecoveryFromUrl();
 
   // 1. Check inline window config if provided
   if (typeof window !== 'undefined' && window.__SUPABASE_CONFIG__) {
@@ -140,6 +300,7 @@ export async function initSupabase() {
       sbUrl = cleanUrl(cfg.supabaseUrl);
       sbAnonKey = String(cfg.supabaseAnonKey).trim();
       sbReady = true;
+      await exchangePendingTokenHashIfNeeded();
       return true;
     }
   }
@@ -153,6 +314,7 @@ export async function initSupabase() {
         sbUrl = cleanUrl(cfg.supabaseUrl);
         sbAnonKey = String(cfg.supabaseAnonKey).trim();
         sbReady = true;
+        await exchangePendingTokenHashIfNeeded();
         return true;
       }
     }
@@ -292,14 +454,14 @@ export async function sbUpdatePassword(newPassword, tokenOverride = null) {
   if (String(newPassword || '').length < 8) {
     throw new Error('New password must be at least 8 characters.');
   }
-  const token = tokenOverride || (await sbGetValidAccessToken());
+  const token = tokenOverride || getPendingRecoveryToken() || (await sbGetValidAccessToken());
   if (!token) throw new Error('Your reset link expired. Please request a new reset email.');
   const user = await sbFetchJson('/auth/v1/user', {
     method: 'PUT',
     headers: sbHeaders(token),
     body: JSON.stringify({ password: newPassword })
   });
-  pendingRecoveryToken = null;
+  clearPendingRecoveryToken();
   const stored = loadStoredTokens();
   const displayName = user?.user_metadata?.username || stored?.displayName || user?.email?.split('@')[0] || 'Explorer';
   const session = {

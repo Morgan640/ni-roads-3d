@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v30';
+const CACHE_NAME = 'ni-roads-v31';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
@@ -99,7 +99,32 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for app shell & static assets
+  // Network-first for HTML navigations & core app-shell JS/CSS (fallback to cache offline)
+  // so auth flows & new deploys work immediately without stale cached screens
+  const isAppShell =
+    url.origin === self.location.origin &&
+    (request.mode === 'navigate' ||
+      url.pathname.endsWith('/') ||
+      url.pathname.endsWith('.html') ||
+      url.pathname.endsWith('.css') ||
+      (url.pathname.endsWith('.js') && !url.pathname.includes('/data/')));
+
+  if (isAppShell) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const clone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request).then((cached) => cached || caches.match('./index.html')))
+    );
+    return;
+  }
+
+  // Cache-first for heavy static data (county road packs, icons, images)
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
