@@ -303,7 +303,8 @@ export const DEFAULT_CHARACTER = {
   shirt: 'trail_red',
   shoes: 'everyday',
   skin: 'peach',
-  hair: 'chestnut'
+  hair: 'chestnut',
+  gender: 'male'
 };
 
 export const HAT_IDS = new Set(HATS.map((x) => x.id));
@@ -319,7 +320,8 @@ export function sanitizeCharacter(raw) {
     shirt: SHIRT_IDS.has(c.shirt) ? c.shirt : DEFAULT_CHARACTER.shirt,
     shoes: SHOE_IDS.has(c.shoes) ? c.shoes : DEFAULT_CHARACTER.shoes,
     skin: SKIN_IDS.has(c.skin) ? c.skin : DEFAULT_CHARACTER.skin,
-    hair: HAIR_IDS.has(c.hair) ? c.hair : DEFAULT_CHARACTER.hair
+    hair: HAIR_IDS.has(c.hair) ? c.hair : DEFAULT_CHARACTER.hair,
+    gender: c.gender === 'female' ? 'female' : 'male'
   };
 }
 
@@ -510,6 +512,7 @@ function renderBackHatSvg(hat, gid) {
  */
 export function renderExplorerSvg(character, { size = 48, showShadow = true, view = 'front' } = {}) {
   const ch = sanitizeCharacter(character);
+  const isFemale = ch.gender === 'female';
   const hat = findGearItem('hat', ch.hat);
   const shirt = findGearItem('shirt', ch.shirt);
   const shoes = findGearItem('shoes', ch.shoes);
@@ -519,68 +522,101 @@ export function renderExplorerSvg(character, { size = 48, showShadow = true, vie
   const gid = `ex${++_svgUid}_`;
   const isHiVis = shirt.id === 'hivis_captain';
 
-  const shirtHi = shiftHex(shirt.color, 36);
-  const shirtLo = shiftHex(shirt.color, -38);
-  const hatHi = shiftHex(hat.color, 38);
-  const hatLo = shiftHex(hat.color, -36);
+  const shirtHi = shiftHex(shirt.color, 42);
+  const shirtLo = shiftHex(shirt.color, -42);
+  const hatHi = shiftHex(hat.color, 42);
+  const hatLo = shiftHex(hat.color, -38);
   const hatAccentLo = shiftHex(hat.accent, -34);
-  const skinHi = shiftHex(skin, 22);
-  const skinLo = shiftHex(skin, -28);
-  const hairHi = shiftHex(hair, 32);
-  const hairLo = shiftHex(hair, -30);
-  const shoeHi = shiftHex(shoes.color, 30);
-  const shoeLo = shiftHex(shoes.color, -36);
+  const skinHi = shiftHex(skin, 26);
+  const skinLo = shiftHex(skin, -30);
+  const hairHi = shiftHex(hair, 38);
+  const hairLo = shiftHex(hair, -34);
+  const shoeHi = shiftHex(shoes.color, 36);
+  const shoeLo = shiftHex(shoes.color, -40);
 
   const defs = `
     <defs>
-      <radialGradient id="${gid}sk" cx="38%" cy="30%" r="68%">
+      <radialGradient id="${gid}sk" cx="35%" cy="28%" r="70%">
         <stop offset="0%" stop-color="${skinHi}"/>
-        <stop offset="58%" stop-color="${skin}"/>
+        <stop offset="56%" stop-color="${skin}"/>
         <stop offset="100%" stop-color="${skinLo}"/>
       </radialGradient>
       <linearGradient id="${gid}skl" x1="0" y1="0" x2="1" y2="0">
         <stop offset="0%" stop-color="${skinLo}"/>
-        <stop offset="42%" stop-color="${skin}"/>
+        <stop offset="38%" stop-color="${skinHi}"/>
+        <stop offset="68%" stop-color="${skin}"/>
         <stop offset="100%" stop-color="${skinLo}"/>
       </linearGradient>
-      <linearGradient id="${gid}hr" x1="0.2" y1="0" x2="0.8" y2="1">
+      <linearGradient id="${gid}hr" x1="0.18" y1="0" x2="0.82" y2="1">
         <stop offset="0%" stop-color="${hairHi}"/>
-        <stop offset="55%" stop-color="${hair}"/>
+        <stop offset="48%" stop-color="${hair}"/>
         <stop offset="100%" stop-color="${hairLo}"/>
       </linearGradient>
-      <linearGradient id="${gid}sh" x1="0.12" y1="0" x2="0.88" y2="1">
+      <linearGradient id="${gid}sh" x1="0.1" y1="0" x2="0.9" y2="1">
         <stop offset="0%" stop-color="${shirtHi}"/>
-        <stop offset="52%" stop-color="${shirt.color}"/>
+        <stop offset="48%" stop-color="${shirt.color}"/>
         <stop offset="100%" stop-color="${shirtLo}"/>
       </linearGradient>
-      <linearGradient id="${gid}h" x1="0.2" y1="0" x2="0.82" y2="1">
+      <linearGradient id="${gid}h" x1="0.18" y1="0" x2="0.82" y2="1">
         <stop offset="0%" stop-color="${hatHi}"/>
-        <stop offset="55%" stop-color="${hat.color}"/>
+        <stop offset="52%" stop-color="${hat.color}"/>
         <stop offset="100%" stop-color="${hatLo}"/>
       </linearGradient>
       <linearGradient id="${gid}hb" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0%" stop-color="${hat.accent}"/>
         <stop offset="100%" stop-color="${hatAccentLo}"/>
       </linearGradient>
-      <linearGradient id="${gid}sn" x1="0" y1="0" x2="0" y2="1">
+      <linearGradient id="${gid}sn" x1="0.15" y1="0" x2="0.85" y2="1">
         <stop offset="0%" stop-color="${shoeHi}"/>
+        <stop offset="55%" stop-color="${shoes.color}"/>
         <stop offset="100%" stop-color="${shoeLo}"/>
       </linearGradient>
       <linearGradient id="${gid}pt" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stop-color="#1f2937"/>
-        <stop offset="48%" stop-color="#111827"/>
+        <stop offset="0%" stop-color="#273449"/>
+        <stop offset="35%" stop-color="#1e293b"/>
+        <stop offset="72%" stop-color="#111827"/>
         <stop offset="100%" stop-color="#090d16"/>
       </linearGradient>
-      <linearGradient id="${gid}bp" x1="0.12" y1="0" x2="0.88" y2="1">
-        <stop offset="0%" stop-color="#374151"/>
-        <stop offset="48%" stop-color="#1f2937"/>
-        <stop offset="100%" stop-color="#0b1120"/>
+      <linearGradient id="${gid}bp" x1="0.1" y1="0" x2="0.9" y2="1">
+        <stop offset="0%" stop-color="#475569"/>
+        <stop offset="42%" stop-color="#1f2937"/>
+        <stop offset="100%" stop-color="#090f1d"/>
       </linearGradient>
     </defs>`;
 
   if (view === 'back') {
-    // Tall slender realistic young-adult rear 3/4 view matching reference screenshot
     const hPx = Math.round(Number(size) * (156 / 80));
+    const torsoPath = isFemale
+      ? 'M26.6 42.6Q40 38.4 53.4 42.6L50.4 69.5L52.0 82.0Q40 84.8 28.0 82.0L29.6 69.5Z'
+      : 'M24.2 42.2Q40 37.6 55.8 42.2L52.8 82.4Q40 85.4 27.2 82.4Z';
+    const pantsHtml = isFemale
+      ? `
+        <!-- Sleek Athletic Leggings with Side Stripe -->
+        <path d="M28.2 80.8L51.8 80.8C53.6 88.2 53.6 105.0 52.6 131.5L46.8 131.5C45.8 114.5 45.2 103.0 43.2 95.6L40.0 93.2L36.8 95.6C34.8 103.0 34.2 114.5 33.2 131.5L27.4 131.5C26.4 105.0 26.4 88.2 28.2 80.8Z" fill="url(#${gid}pt)" stroke="#0f172a" stroke-opacity="0.52" stroke-width="0.85"/>
+        <path d="M28.5 85.0L28.0 129.0" stroke="${shirt.accent}" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M51.5 85.0L52.0 129.0" stroke="${shirt.accent}" stroke-opacity="0.72" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M28.4 83.0Q40 85.2 51.6 83.0" stroke="#000" stroke-opacity="0.38" stroke-width="1.5"/>`
+      : `
+        <!-- Tailored Dark 3/4 Athletic Joggers -->
+        <path d="M27.2 81.0L52.8 81.0C54.8 88.2 54.6 98.4 53.8 113.8Q49.4 115.6 45.6 113.6L43.0 95.8L40.0 93.4L37.0 95.8L34.6 113.6Q30.6 115.6 26.4 113.8C25.6 98.4 25.2 88.2 27.2 81.0Z" fill="url(#${gid}pt)" stroke="#0f172a" stroke-opacity="0.52" stroke-width="0.85"/>
+        <path d="M30.2 84.0L29.6 111.4" stroke="#94a3b8" stroke-opacity="0.22" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M49.8 84.0L50.4 111.4" stroke="#94a3b8" stroke-opacity="0.18" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M28.2 83.2Q40 85.4 51.8 83.2" stroke="#000" stroke-opacity="0.38" stroke-width="1.6"/>
+        <path d="M30.4 87.4H36.6" stroke="#64748b" stroke-opacity="0.42" stroke-width="1.0" stroke-linecap="round"/>
+        <path d="M43.4 87.4H49.6" stroke="#64748b" stroke-opacity="0.42" stroke-width="1.0" stroke-linecap="round"/>`;
+
+    const backHairExtra = isFemale
+      ? `
+        <!-- Flowing High Ponytail & Layered Hair Waves -->
+        <path d="M34.2 29.0 C31.0 36.0 31.8 45.0 35.6 51.4 C38.4 49.0 41.6 49.0 44.4 51.4 C48.2 45.0 49.0 36.0 45.8 29.0 Z" fill="url(#${gid}hr)" stroke="#0f172a" stroke-opacity="0.28" stroke-width="0.7"/>
+        <path d="M37.4 31.5 C36.2 38.0 36.8 44.2 38.6 48.6" stroke="${hairHi}" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round"/>
+        <path d="M42.8 31.5 C43.8 38.0 43.2 44.2 41.4 48.6" stroke="${hairLo}" stroke-opacity="0.5" stroke-width="1.2" stroke-linecap="round"/>
+        <ellipse cx="40" cy="30.2" rx="4.4" ry="1.8" fill="${hat.accent}" stroke="#0f172a" stroke-opacity="0.3" stroke-width="0.6"/>`
+      : `
+        <path d="M32.2 31.6Q40 35.8 47.8 31.6" stroke="${hairLo}" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M33.2 29.8L35.0 34.0" stroke="${hairLo}" stroke-width="1.6" stroke-linecap="round"/>
+        <path d="M46.8 29.8L45.0 34.0" stroke="${hairLo}" stroke-width="1.6" stroke-linecap="round"/>`;
+
     return `<svg width="${Number(size)}" height="${hPx}" viewBox="0 0 80 156" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       ${defs}
       ${showShadow ? `
@@ -588,113 +624,89 @@ export function renderExplorerSvg(character, { size = 48, showShadow = true, vie
         <ellipse cx="40.0" cy="148.2" rx="12" ry="3.0" fill="rgba(2, 6, 23, 0.30)"/>
       ` : ''}
 
-      <!-- Lower Legs / Calves & Ankles (exposed below 3/4 joggers, realistic silhouette) -->
+      <!-- Sculpted Lower Legs & 3D Sneakers -->
       <g class="char-leg-l">
-        <!-- Bare calf -->
-        <path d="M27.6 112.0C26.4 120.5 27.2 128.0 29.0 135.2L34.0 135.2C34.2 127.6 34.4 120.2 33.8 112.0Z" fill="url(#${gid}skl)"/>
-        <!-- Ankle & Sneaker angled slightly outward -->
-        <path d="M25.6 135.6C25.2 132.4 27.6 131.0 31.2 131.6L34.8 133.2C35.8 135.2 35.6 138.8 34.4 142.2C33.0 145.6 29.0 146.4 26.8 144.4C25.2 142.8 25.0 139.2 25.6 135.6Z" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.45" stroke-width="0.9"/>
-        <!-- White sneaker sole edge -->
+        ${isFemale ? '' : `<path d="M27.6 112.0C26.4 120.5 27.2 128.0 29.0 135.2L34.0 135.2C34.2 127.6 34.4 120.2 33.8 112.0Z" fill="url(#${gid}skl)"/>`}
+        <path d="M28.6 130.6H34.2V135.4H28.6Z" fill="#f1f5f9"/>
+        <path d="M25.6 135.6C25.2 132.4 27.6 131.0 31.2 131.6L34.8 133.2C35.8 135.2 35.6 138.8 34.4 142.2C33.0 145.6 29.0 146.4 26.8 144.4C25.2 142.8 25.0 139.2 25.6 135.6Z" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.48" stroke-width="0.9"/>
         <path d="M25.2 141.6C25.6 144.8 29.0 146.8 32.8 145.4C34.4 144.8 35.0 143.4 35.2 141.8L34.0 141.2C33.6 142.8 32.2 144.0 30.0 144.2C27.6 144.4 26.0 143.0 25.6 141.2Z" fill="${shoes.sole}"/>
-        <!-- Heel stripe detail -->
-        <path d="M28.2 137.4L33.2 136.6" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round"/>
+        <path d="M28.2 137.4L33.2 136.6" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.3" stroke-linecap="round"/>
       </g>
 
       <g class="char-leg-r">
-        <!-- Bare calf -->
-        <path d="M46.2 112.0C45.6 120.2 46.2 127.8 47.6 136.4L52.6 136.4C54.0 128.6 54.4 120.6 52.8 112.0Z" fill="url(#${gid}skl)"/>
-        <!-- Ankle & Sneaker angled slightly outward -->
-        <path d="M45.8 134.8C46.0 132.4 49.0 131.6 52.6 132.6L55.2 136.0C56.2 139.6 55.6 144.2 53.6 146.4C51.2 148.6 47.4 148.2 45.8 145.6C44.8 143.6 45.0 138.6 45.8 134.8Z" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.45" stroke-width="0.9"/>
-        <!-- White sneaker sole edge -->
+        ${isFemale ? '' : `<path d="M46.2 112.0C45.6 120.2 46.2 127.8 47.6 136.4L52.6 136.4C54.0 128.6 54.4 120.6 52.8 112.0Z" fill="url(#${gid}skl)"/>`}
+        <path d="M45.8 130.6H51.4V135.4H45.8Z" fill="#f1f5f9"/>
+        <path d="M45.8 134.8C46.0 132.4 49.0 131.6 52.6 132.6L55.2 136.0C56.2 139.6 55.6 144.2 53.6 146.4C51.2 148.6 47.4 148.2 45.8 145.6C44.8 143.6 45.0 138.6 45.8 134.8Z" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.48" stroke-width="0.9"/>
         <path d="M45.2 144.0C46.4 147.8 50.6 149.4 53.8 147.2C55.2 146.2 55.8 144.6 55.6 143.0L54.2 142.8C54.2 144.6 52.8 146.2 50.4 146.4C47.8 146.6 46.2 145.4 45.8 143.4Z" fill="${shoes.sole}"/>
-        <path d="M47.6 139.0L52.6 138.2" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round"/>
+        <path d="M47.6 139.0L52.6 138.2" stroke="#ffffff" stroke-opacity="0.7" stroke-width="1.3" stroke-linecap="round"/>
       </g>
 
-      <!-- Tailored Dark 3/4 Joggers / Cargo Shorts -->
-      <g class="char-pants">
-        <path d="M27.4 81.0L52.6 81.0C54.6 88.2 54.4 98.4 53.6 113.8Q49.4 115.4 45.6 113.6L43.0 95.8L40.0 93.4L37.0 95.8L34.6 113.6Q30.6 115.4 26.6 113.8C25.8 98.4 25.4 88.2 27.4 81.0Z" fill="url(#${gid}pt)" stroke="#0f172a" stroke-opacity="0.5" stroke-width="0.8"/>
-        <!-- Subtle fabric seam & highlight folds -->
-        <path d="M30.2 84.0L29.6 111.4" stroke="#64748b" stroke-opacity="0.20" stroke-width="1.4" stroke-linecap="round"/>
-        <path d="M49.8 84.0L50.4 111.4" stroke="#64748b" stroke-opacity="0.18" stroke-width="1.4" stroke-linecap="round"/>
-        <path d="M28.2 83.2Q40 85.4 51.8 83.2" stroke="#000" stroke-opacity="0.35" stroke-width="1.6"/>
-        <!-- Back pocket hints -->
-        <path d="M30.4 87.2H36.6" stroke="#475569" stroke-opacity="0.38" stroke-width="1.0" stroke-linecap="round"/>
-        <path d="M43.4 87.2H49.6" stroke="#475569" stroke-opacity="0.38" stroke-width="1.0" stroke-linecap="round"/>
-      </g>
+      <g class="char-pants">${pantsHtml}</g>
 
-      <!-- Slim Relaxed Arms (Short sleeves + bare forearms + open hands) -->
+      <!-- Athletic Arms & Gloves -->
       <g class="char-arm-l">
-        <!-- Short sleeve -->
-        <path d="M25.0 42.4C21.2 44.2 19.6 49.4 18.6 55.6L25.8 57.6L27.4 47.0Z" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.16" stroke-width="0.6"/>
-        <!-- Bare forearm -->
-        <path d="M19.8 55.8C18.6 61.6 17.6 67.2 17.8 72.4L22.6 72.8C23.6 67.6 24.4 62.0 25.0 56.8Z" fill="url(#${gid}skl)"/>
-        <!-- Relaxed open hand / glove cuff -->
-        <path d="M17.4 72.2C16.2 75.4 16.4 79.4 18.2 81.2C20.2 82.6 23.0 81.4 23.8 78.6L23.2 72.4Z" fill="#1e293b"/>
-        <path d="M18.6 73.0L22.4 73.2" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
-        <circle cx="18.2" cy="80.6" r="1.4" fill="url(#${gid}sk)"/>
-        <circle cx="20.6" cy="81.6" r="1.3" fill="url(#${gid}sk)"/>
+        <path d="M25.6 42.4C21.6 44.2 20.0 49.4 19.0 55.6L26.0 57.4L27.6 47.0Z" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.18" stroke-width="0.6"/>
+        <path d="M20.2 55.8C19.0 61.6 18.0 67.2 18.2 72.4L22.8 72.8C23.8 67.6 24.6 62.0 25.2 56.8Z" fill="url(#${gid}skl)"/>
+        <path d="M17.8 72.2C16.6 75.4 16.8 79.4 18.6 81.2C20.4 82.6 23.0 81.4 23.8 78.6L23.2 72.4Z" fill="#1e293b"/>
+        <path d="M18.8 73.0L22.6 73.2" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" opacity="0.88"/>
+        <circle cx="18.6" cy="80.6" r="1.4" fill="url(#${gid}sk)"/>
+        <circle cx="20.8" cy="81.6" r="1.3" fill="url(#${gid}sk)"/>
       </g>
 
       <g class="char-arm-r">
-        <!-- Short sleeve -->
-        <path d="M55.0 42.4C58.8 44.2 60.4 49.4 61.4 55.6L54.2 57.6L52.6 47.0Z" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.16" stroke-width="0.6"/>
-        <!-- Bare forearm -->
-        <path d="M60.2 55.8C61.4 61.6 62.4 67.2 62.2 72.4L57.4 72.8C56.4 67.6 55.6 62.0 55.0 56.8Z" fill="url(#${gid}skl)"/>
-        <!-- Relaxed open hand / glove cuff -->
-        <path d="M62.6 72.2C63.8 75.4 63.6 79.4 61.8 81.2C59.8 82.6 57.0 81.4 56.2 78.6L56.8 72.4Z" fill="#1e293b"/>
-        <path d="M57.6 73.2L61.4 73.0" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" opacity="0.8"/>
-        <circle cx="61.8" cy="80.6" r="1.4" fill="url(#${gid}sk)"/>
-        <circle cx="59.4" cy="81.6" r="1.3" fill="url(#${gid}sk)"/>
+        <path d="M54.4 42.4C58.4 44.2 60.0 49.4 61.0 55.6L54.0 57.4L52.4 47.0Z" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.18" stroke-width="0.6"/>
+        <path d="M59.8 55.8C61.0 61.6 62.0 67.2 61.8 72.4L57.2 72.8C56.2 67.6 55.4 62.0 54.8 56.8Z" fill="url(#${gid}skl)"/>
+        <path d="M62.2 72.2C63.4 75.4 63.2 79.4 61.4 81.2C59.6 82.6 57.0 81.4 56.2 78.6L56.8 72.4Z" fill="#1e293b"/>
+        <path d="M57.4 73.2L61.2 73.0" stroke="#38bdf8" stroke-width="1.4" stroke-linecap="round" opacity="0.88"/>
+        <circle cx="61.4" cy="80.6" r="1.4" fill="url(#${gid}sk)"/>
+        <circle cx="59.2" cy="81.6" r="1.3" fill="url(#${gid}sk)"/>
       </g>
 
-      <!-- Relaxed Athletic Tee / Jacket Torso -->
-      <path d="M24.6 42.4Q40 37.8 55.4 42.4L52.6 82.4Q40 85.4 27.4 82.4Z" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.8"/>
-      <!-- Soft vertical shirt crease & rim lighting -->
-      <path d="M28.2 44.6Q27.2 64 28.4 80.6" stroke="#fff" stroke-opacity="0.22" stroke-width="1.4" stroke-linecap="round"/>
-      <path d="M51.8 44.6Q52.8 64 51.6 80.6" stroke="#0f172a" stroke-opacity="0.16" stroke-width="1.4" stroke-linecap="round"/>
-      <path d="M28.0 79.2Q40 81.8 52.0 79.2" stroke="#0f172a" stroke-opacity="0.18" stroke-width="1.0"/>
+      <!-- Sculpted 3D Jacket / Tee Torso with Rim Lighting -->
+      <path d="${torsoPath}" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.24" stroke-width="0.85"/>
+      <path d="M28.6 44.4Q27.6 64 29.0 80.2" stroke="#fff" stroke-opacity="0.28" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M51.4 44.4Q52.4 64 51.0 80.2" stroke="#0f172a" stroke-opacity="0.20" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M28.4 79.2Q40 81.8 51.6 79.2" stroke="#0f172a" stroke-opacity="0.22" stroke-width="1.1"/>
       ${isHiVis
         ? `<rect x="26.4" y="66.0" width="27.2" height="3.2" rx="0.6" fill="#e2e8f0"/><rect x="26.8" y="72.4" width="26.4" height="2.8" rx="0.6" fill="#e2e8f0"/>`
         : ''
       }
 
-      <!-- Sleek Tapered Teardrop 3D Backpack (iconic reference silhouette!) -->
-      <!-- Shoulder straps curving cleanly over the collar/shoulders -->
+      <!-- Sleek 3D Sculpted Explorer Backpack -->
       <path d="M31.6 39.2C29.4 42.8 29.2 49.0 31.2 54.0L34.4 53.0C33.0 48.2 33.4 43.2 34.8 39.6Z" fill="#0f172a"/>
       <path d="M48.4 39.2C50.6 42.8 50.8 49.0 48.8 54.0L45.6 53.0C47.0 48.2 46.6 43.2 45.2 39.6Z" fill="#0f172a"/>
-      <path d="M30.8 40.6C29.2 44.4 29.2 48.8 30.8 52.8" stroke="${shirt.accent}" stroke-width="1.1" stroke-linecap="round" opacity="0.88"/>
-      <path d="M49.2 40.6C50.8 44.4 50.8 48.8 49.2 52.8" stroke="${shirt.accent}" stroke-width="1.1" stroke-linecap="round" opacity="0.88"/>
-
-      <!-- Main sculpted shield shell -->
-      <path d="M40 43.6C45.8 43.6 51.0 49.4 51.8 58.6C52.4 66.2 49.2 72.8 40 73.6C30.8 72.8 27.6 66.2 28.2 58.6C29.0 49.4 34.2 43.6 40 43.6Z" fill="url(#${gid}bp)" stroke="#0f172a" stroke-opacity="0.58" stroke-width="1.0"/>
-      <!-- Soft top sheen -->
-      <path d="M33.4 48.8Q40 44.8 46.6 48.8" stroke="#94a3b8" stroke-opacity="0.34" stroke-width="1.6" stroke-linecap="round"/>
-      <!-- Side contour panel seams -->
+      <path d="M30.8 40.6C29.2 44.4 29.2 48.8 30.8 52.8" stroke="${shirt.accent}" stroke-width="1.2" stroke-linecap="round" opacity="0.92"/>
+      <path d="M49.2 40.6C50.8 44.4 50.8 48.8 49.2 52.8" stroke="${shirt.accent}" stroke-width="1.2" stroke-linecap="round" opacity="0.92"/>
+      <path d="M40 43.6C45.8 43.6 51.0 49.4 51.8 58.6C52.4 66.2 49.2 72.8 40 73.6C30.8 72.8 27.6 66.2 28.2 58.6C29.0 49.4 34.2 43.6 40 43.6Z" fill="url(#${gid}bp)" stroke="#0f172a" stroke-opacity="0.62" stroke-width="1.05"/>
+      <path d="M33.2 48.4Q40 44.2 46.8 48.4" stroke="#cbd5e1" stroke-opacity="0.42" stroke-width="1.7" stroke-linecap="round"/>
       <path d="M31.6 64.4Q35.2 59.0 34.8 51.0" stroke="#000" stroke-opacity="0.45" stroke-width="1.0" stroke-linecap="round"/>
       <path d="M48.4 64.4Q44.8 59.0 45.2 51.0" stroke="#000" stroke-opacity="0.45" stroke-width="1.0" stroke-linecap="round"/>
-      <!-- Signature subtle chevron emblem matching equipped outfit -->
-      <path d="M38.2 57.6L40 61.4L41.8 57.6" stroke="${shirt.accent === '#fee2e2' ? '#ef4444' : shirt.accent}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-      <!-- Top grab loop -->
-      <path d="M37.4 43.8C37.6 40.6 42.4 40.6 42.6 43.8" stroke="#111827" stroke-width="2.0" stroke-linecap="round" fill="none"/>
+      <path d="M38.0 57.6L40 61.6L42.0 57.6" stroke="${shirt.accent === '#fee2e2' ? '#ef4444' : shirt.accent}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M37.4 43.8C37.6 40.6 42.4 40.6 42.6 43.8" stroke="#111827" stroke-width="2.1" stroke-linecap="round" fill="none"/>
 
-      <!-- Slender Neck & Ears -->
-      <path d="M35.4 34.2L44.6 34.2L45.4 40.4Q40 42.4 34.6 40.4Z" fill="url(#${gid}sk)"/>
-      <circle cx="29.4" cy="25.6" r="2.6" fill="url(#${gid}sk)"/>
-      <circle cx="50.6" cy="25.6" r="2.6" fill="url(#${gid}sk)"/>
+      <!-- Neck & Ears -->
+      <path d="M35.6 34.2L44.4 34.2L45.2 40.4Q40 42.4 34.8 40.4Z" fill="url(#${gid}sk)"/>
+      <circle cx="29.4" cy="25.6" r="2.5" fill="url(#${gid}sk)"/>
+      <circle cx="50.6" cy="25.6" r="2.5" fill="url(#${gid}sk)"/>
 
       <!-- Head & Sculpted Rear Hair -->
-      <ellipse cx="40" cy="24.2" rx="11.2" ry="12.2" fill="url(#${gid}hr)" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.7"/>
-      <path d="M32.2 31.6Q40 35.8 47.8 31.6" stroke="${hairLo}" stroke-width="2.4" stroke-linecap="round"/>
-      <path d="M33.2 29.8L35.0 34.0" stroke="${hairLo}" stroke-width="1.6" stroke-linecap="round"/>
-      <path d="M46.8 29.8L45.0 34.0" stroke="${hairLo}" stroke-width="1.6" stroke-linecap="round"/>
-      <ellipse cx="36.2" cy="18.6" rx="4.2" ry="1.6" transform="rotate(-14 36.2 18.6)" fill="#fff" opacity="0.16"/>
+      <ellipse cx="40" cy="24.2" rx="11.2" ry="12.2" fill="url(#${gid}hr)" stroke="#0f172a" stroke-opacity="0.24" stroke-width="0.75"/>
+      <ellipse cx="36.0" cy="18.4" rx="4.6" ry="1.8" transform="rotate(-14 36.0 18.4)" fill="#fff" opacity="0.22"/>
+      ${backHairExtra}
 
       <!-- Rear Hat -->
       ${renderBackHatSvg(hat, gid)}
     </svg>`;
   }
 
-  // Front view (Wardrobe, Leaderboard, Mini Avatar) — sleek athletic proportions matching back view
+  // Front view (Wardrobe, Profile, Leaderboard, Mini Avatar) — higher-res 3D shading + Male/Female styling
+  const frontHairBack = isFemale
+    ? `<path d="M12.8 10.6 C11.6 15.8 12.2 21.4 14.4 24.4 L25.6 24.4 C27.8 21.4 28.4 15.8 27.2 10.6 Z" fill="url(#${gid}hr)" stroke="#0f172a" stroke-opacity="0.22" stroke-width="0.5"/>`
+    : '';
+  const frontTorso = isFemale
+    ? 'M13.8 17.8Q20 16.0 26.2 17.8L25.0 25.0L25.8 30.6Q20 31.8 14.2 30.6L15.0 25.0Z'
+    : 'M13.0 17.6Q20 15.8 27.0 17.6L25.8 30.6Q20 31.8 14.2 30.6Z';
+
   return `<svg width="${Number(size)}" height="${Number(size)}" viewBox="0 0 40 54" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     ${defs}
     ${showShadow ? `
@@ -704,60 +716,65 @@ export function renderExplorerSvg(character, { size = 48, showShadow = true, vie
 
     <!-- Backpack peek behind shoulders -->
     <rect x="12.2" y="18.2" width="15.6" height="11.4" rx="4.8" fill="url(#${gid}bp)" stroke="#0f172a" stroke-opacity="0.32" stroke-width="0.5"/>
+    ${frontHairBack}
 
-    <!-- Slender Athletic Legs, Calves & Sneakers -->
+    <!-- Athletic Legs & Sneakers -->
     <g class="char-leg-l">
-      <!-- Exposed lower calf -->
-      <path d="M14.2 38.6L14.0 46.8L16.6 46.8L16.8 38.6Z" fill="url(#${gid}skl)"/>
-      <!-- 3/4 Jogger leg -->
-      <path d="M14.2 30.8L13.6 40.4L17.6 40.4L18.4 30.8Z" fill="url(#${gid}pt)"/>
-      <rect x="11.8" y="46.2" width="5.8" height="3.6" rx="1.7" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.36" stroke-width="0.45"/>
+      ${isFemale
+        ? `<path d="M14.4 30.8L13.8 46.6L17.0 46.6L18.4 30.8Z" fill="url(#${gid}pt)"/>`
+        : `<path d="M14.2 38.6L14.0 46.8L16.6 46.8L16.8 38.6Z" fill="url(#${gid}skl)"/><path d="M14.2 30.8L13.6 40.4L17.6 40.4L18.4 30.8Z" fill="url(#${gid}pt)"/>`}
+      <rect x="11.8" y="46.2" width="5.8" height="3.6" rx="1.7" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.4" stroke-width="0.45"/>
       <rect x="11.6" y="48.8" width="6.2" height="1.35" rx="0.65" fill="${shoes.sole}"/>
     </g>
     <g class="char-leg-r">
-      <path d="M23.2 38.6L23.4 46.8L26.0 46.8L25.8 38.6Z" fill="url(#${gid}skl)"/>
-      <path d="M21.6 30.8L22.4 40.4L26.4 40.4L25.8 30.8Z" fill="url(#${gid}pt)"/>
-      <rect x="22.4" y="46.2" width="5.8" height="3.6" rx="1.7" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.36" stroke-width="0.45"/>
+      ${isFemale
+        ? `<path d="M21.6 30.8L23.0 46.6L26.2 46.6L25.6 30.8Z" fill="url(#${gid}pt)"/>`
+        : `<path d="M23.2 38.6L23.4 46.8L26.0 46.8L25.8 38.6Z" fill="url(#${gid}skl)"/><path d="M21.6 30.8L22.4 40.4L26.4 40.4L25.8 30.8Z" fill="url(#${gid}pt)"/>`}
+      <rect x="22.4" y="46.2" width="5.8" height="3.6" rx="1.7" fill="url(#${gid}sn)" stroke="#0f172a" stroke-opacity="0.4" stroke-width="0.45"/>
       <rect x="22.2" y="48.8" width="6.2" height="1.35" rx="0.65" fill="${shoes.sole}"/>
     </g>
 
-    <!-- Waistband -->
     <path d="M14.0 29.8L26.0 29.8L25.8 33.4Q20 34.8 14.2 33.4Z" fill="#111827"/>
 
-    <!-- Slim Arms with short sleeves & bare forearms -->
+    <!-- Arms -->
     <g class="char-arm-l">
-      <path d="M13.2 18.2L10.4 23.8L13.0 24.8L14.2 20.0Z" fill="url(#${gid}sh)"/>
-      <path d="M10.8 24.2L9.4 30.6L11.4 31.0L12.6 24.8Z" fill="url(#${gid}skl)"/>
-      <circle cx="10.2" cy="31.8" r="1.65" fill="#1e293b"/>
+      <path d="M13.4 18.2L10.6 23.8L13.0 24.8L14.2 20.0Z" fill="url(#${gid}sh)"/>
+      <path d="M11.0 24.2L9.6 30.6L11.5 31.0L12.6 24.8Z" fill="url(#${gid}skl)"/>
+      <circle cx="10.4" cy="31.8" r="1.65" fill="#1e293b"/>
     </g>
     <g class="char-arm-r">
-      <path d="M26.8 18.2L29.6 23.8L27.0 24.8L25.8 20.0Z" fill="url(#${gid}sh)"/>
-      <path d="M29.2 24.2L30.6 30.6L28.6 31.0L27.4 24.8Z" fill="url(#${gid}skl)"/>
-      <circle cx="29.8" cy="31.8" r="1.65" fill="#1e293b"/>
+      <path d="M26.6 18.2L29.4 23.8L27.0 24.8L25.8 20.0Z" fill="url(#${gid}sh)"/>
+      <path d="M29.0 24.2L30.4 30.6L28.5 31.0L27.4 24.8Z" fill="url(#${gid}skl)"/>
+      <circle cx="29.6" cy="31.8" r="1.65" fill="#1e293b"/>
     </g>
 
-    <!-- Fitted Athletic Torso -->
-    <path d="M13.2 17.6Q20 15.8 26.8 17.6L25.8 30.6Q20 31.8 14.2 30.6Z" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.24" stroke-width="0.6"/>
+    <!-- Torso -->
+    <path d="${frontTorso}" fill="url(#${gid}sh)" stroke="#0f172a" stroke-opacity="0.24" stroke-width="0.6"/>
     <path d="M15.4 17.8L14.8 25.0" stroke="#0f172a" stroke-opacity="0.55" stroke-width="1.4" stroke-linecap="round"/>
     <path d="M24.6 17.8L25.2 25.0" stroke="#0f172a" stroke-opacity="0.55" stroke-width="1.4" stroke-linecap="round"/>
     ${isHiVis
       ? `<rect x="13.8" y="24.6" width="12.4" height="1.7" rx="0.4" fill="#e2e8f0"/><rect x="14.0" y="27.6" width="12.0" height="1.5" rx="0.4" fill="#e2e8f0"/>`
-      : `<line x1="20" y1="18.2" x2="20" y2="30.2" stroke="${shirt.accent}" stroke-width="1.3" stroke-linecap="round" opacity="0.88"/>`
+      : `<line x1="20" y1="18.2" x2="20" y2="30.2" stroke="${shirt.accent}" stroke-width="1.3" stroke-linecap="round" opacity="0.9"/>`
     }
 
     <!-- Neck & Ears -->
-    <rect x="18.0" y="13.8" width="4.0" height="3.6" rx="1.6" fill="url(#${gid}sk)"/>
+    <rect x="18.1" y="13.8" width="3.8" height="3.6" rx="1.6" fill="url(#${gid}sk)"/>
     <circle cx="14.3" cy="10.9" r="1.3" fill="url(#${gid}sk)"/>
     <circle cx="25.7" cy="10.9" r="1.3" fill="url(#${gid}sk)"/>
 
-    <!-- Head -->
+    <!-- Head & Expressive Face -->
     <ellipse cx="20" cy="10.2" rx="5.5" ry="6.0" fill="url(#${gid}sk)" stroke="#0f172a" stroke-opacity="0.20" stroke-width="0.6"/>
     <path d="M14.4 9.6C14.4 6.0 16.8 4.4 20 4.4C23.2 4.4 25.6 6.0 25.6 9.6L24.8 10.6C24.0 8.2 22.2 7.2 20 7.2C17.8 7.2 16.0 8.2 15.2 10.6Z" fill="url(#${gid}hr)"/>
-    <circle cx="17.9" cy="10.6" r="0.85" fill="#0f172a"/>
-    <circle cx="17.6" cy="10.3" r="0.3" fill="#ffffff"/>
-    <circle cx="22.1" cy="10.6" r="0.85" fill="#0f172a"/>
-    <circle cx="21.8" cy="10.3" r="0.3" fill="#ffffff"/>
-    <path d="M18.4 12.8Q20 14.0 21.6 12.8" stroke="#7c2d12" stroke-width="0.8" stroke-linecap="round" fill="none"/>
+    ${isFemale ? `
+      <ellipse cx="16.4" cy="12.1" rx="1.15" ry="0.6" fill="#fb7185" opacity="0.35"/>
+      <ellipse cx="23.6" cy="12.1" rx="1.15" ry="0.6" fill="#fb7185" opacity="0.35"/>
+      <path d="M16.9 10.0L17.6 10.3M23.1 10.0L22.4 10.3" stroke="#0f172a" stroke-width="0.55" stroke-linecap="round"/>
+    ` : ''}
+    <circle cx="17.9" cy="10.6" r="0.9" fill="#0f172a"/>
+    <circle cx="17.6" cy="10.3" r="0.32" fill="#ffffff"/>
+    <circle cx="22.1" cy="10.6" r="0.9" fill="#0f172a"/>
+    <circle cx="21.8" cy="10.3" r="0.32" fill="#ffffff"/>
+    <path d="M18.4 12.8Q20 14.1 21.6 12.8" stroke="#7c2d12" stroke-width="0.85" stroke-linecap="round" fill="none"/>
 
     <!-- Hat -->
     <g transform="translate(4, 1.4) scale(1.0)">
