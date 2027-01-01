@@ -26,8 +26,7 @@ export const DEFAULT_SETTINGS = {
   units: 'km',              // 'km' | 'mi'
   followPlayer: true,
   map3dEnabled: true,
-  weeklyGoalKm: 10,         // Addictive weekly walking target
-  testerMode: false         // Unlock-all testing toggle in Settings
+  weeklyGoalKm: 10          // Addictive weekly walking target
 };
 
 export function createDefaultState() {
@@ -87,7 +86,7 @@ function clampNum(val, min, max, fallback) {
   return Math.max(min, Math.min(max, n));
 }
 
-function safeStringList(val, maxLen = 5000) {
+function safeStringList(val, maxLen = 40000) {
   if (!Array.isArray(val)) return [];
   return Array.from(new Set(val.filter((x) => typeof x === 'string' && x.length > 0 && x.length <= 160))).slice(0, maxLen);
 }
@@ -110,8 +109,7 @@ export function sanitizeSettings(raw) {
     units: s.units === 'mi' ? 'mi' : 'km',
     followPlayer: typeof s.followPlayer === 'boolean' ? s.followPlayer : DEFAULT_SETTINGS.followPlayer,
     map3dEnabled: typeof s.map3dEnabled === 'boolean' ? s.map3dEnabled : DEFAULT_SETTINGS.map3dEnabled,
-    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm)),
-    testerMode: typeof s.testerMode === 'boolean' ? s.testerMode : DEFAULT_SETTINGS.testerMode
+    weeklyGoalKm: Math.round(clampNum(s.weeklyGoalKm, 2, 200, DEFAULT_SETTINGS.weeklyGoalKm))
   };
 }
 

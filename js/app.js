@@ -107,6 +107,7 @@ import {
   isGuestDismissed,
   dismissAuthAsGuest,
   logoutUser,
+  deleteAccount,
   saveAccountState,
   loadAccountState,
   getLeaderboardEntries,
@@ -526,7 +527,6 @@ function updateHudBuffs() {
     if (xpLeft > 0) chips.push(`<span class="buff-chip xp">🧪 2× XP · ${formatRemainingMs(xpLeft)}</span>`);
     if (magnetLeft > 0) chips.push(`<span class="buff-chip">🧲 450m · ${formatRemainingMs(magnetLeft)}</span>`);
     if (strideLeft > 0) chips.push(`<span class="buff-chip">⚡ 2× Stride · ${formatRemainingMs(strideLeft)}</span>`);
-    if (state.settings?.testerMode) chips.push(`<span class="tester-pill-badge">🛠 Tester</span>`);
     wrap.innerHTML = chips.join('');
   }
 
@@ -592,7 +592,7 @@ function syncFogBeacons() {
       lng: lm.lng,
       discovered,
       kind: lm.kind || 'landmark',
-      ready: cd === 0 && (dist <= reachKm || Boolean(state.settings?.testerMode))
+      ready: cd === 0 && dist <= reachKm
     };
   });
   fog.setBeacons(list);
@@ -602,8 +602,7 @@ function claimLandmarkDrop(lm) {
   const me = getPlayerPos();
   const distKm = distanceKm(me, [lm.lat, lm.lng]);
   const reachKm = getLandmarkInteractRadiusKm(state);
-  const isTester = Boolean(state.settings?.testerMode);
-  if (!isTester && distKm > reachKm) {
+  if (distKm > reachKm) {
     showToast({
       type: 'landmark',
       icon: '📍',
@@ -614,7 +613,7 @@ function claimLandmarkDrop(lm) {
     return;
   }
   const cd = getLandmarkCooldownRemaining(state, lm.id);
-  if (!isTester && cd > 0) {
+  if (cd > 0) {
     showToast({
       type: 'landmark',
       icon: '⏳',
@@ -1820,20 +1819,19 @@ function openLandmarkModal(lm) {
 
   const isFound = state.discoveredLandmarks.includes(lm.id);
   const isShop = lm.kind === 'shop';
-  const isTester = Boolean(state.settings?.testerMode);
   const curMe = getPlayerPos();
   const dKm = distanceKm(curMe, [lm.lat, lm.lng]);
   const dir = bearingToCardinal(bearingBetween(curMe, [lm.lat, lm.lng]));
   const curCd = getLandmarkCooldownRemaining(state, lm.id);
   const reachKm = getLandmarkInteractRadiusKm(state);
   const reachM = Math.round(reachKm * 1000);
-  const inRange = isTester || dKm <= reachKm;
-  const canClaim = isTester || (curCd === 0 && inRange);
+  const inRange = dKm <= reachKm;
+  const canClaim = curCd === 0 && inRange;
 
-  const btnText = !isTester && curCd > 0
+  const btnText = curCd > 0
     ? `⏳ Visited · Recharges in ${Math.ceil(curCd / 3600000)}h`
     : inRange
-      ? (isTester && curCd > 0 ? '🎁 Claim Again (Tester)' : '🎁 Claim Supply Drop')
+      ? '🎁 Claim Supply Drop'
       : `Walk within ${reachM} m (${formatDist(dKm)})`;
 
   const medallionClass = isFound ? 'is-discovered' : isShop ? 'is-shop' : '';
@@ -1841,8 +1839,8 @@ function openLandmarkModal(lm) {
   const tagText = isShop
     ? `🛍 Local Shop · ${escapeHtml(lm.area)}`
     : `${isFound ? '★ Visited Landmark' : 'Hidden Landmark'} · ${escapeHtml(lm.area)}`;
-  const titleText = (isFound || isShop || isTester) ? lm.name : 'Undiscovered Landmark';
-  const descText = (isFound || isShop || isTester)
+  const titleText = (isFound || isShop) ? lm.name : 'Undiscovered Landmark';
+  const descText = (isFound || isShop)
     ? lm.fact
     : 'Walk closer to lift the fog, uncover this local spot, and claim XP plus a sparing Supply Drop.';
 
@@ -1921,7 +1919,6 @@ function renderLandmarks() {
   const me = getPlayerPos();
   const now = Date.now();
   const reachKm = getLandmarkInteractRadiusKm(state, now);
-  const isTester = Boolean(state.settings?.testerMode);
   const anchorIcon = L.divIcon({
     className: 'landmark-anchor-dot',
     html: '',
@@ -1935,7 +1932,7 @@ function renderLandmarks() {
     const cd = getLandmarkCooldownRemaining(state, lm.id, now);
     const visited = discovered || cd > 0;
     const dist = distanceKm(me, [lm.lat, lm.lng]);
-    const ready = (cd === 0 && dist <= reachKm) || isTester;
+    const ready = cd === 0 && dist <= reachKm;
 
     // Invisible 2px geo-anchor inside Leaflet so the browser computes its exact 3D-tilted + yawed screen coords
     const marker = L.marker([lm.lat, lm.lng], {
@@ -3909,8 +3906,7 @@ function renderAwardsTab(body) {
       };
     });
   } else {
-    const isTester = Boolean(state.settings?.testerMode);
-    const unlockedCount = isTester ? ACHIEVEMENTS.length : state.unlockedAchievements.length;
+    const unlockedCount = state.unlockedAchievements.length;
     const todoCount = Math.max(0, ACHIEVEMENTS.length - unlockedCount);
     const filterHtml = `
       <div class="subtab-bar three" role="tablist" style="margin-top:-2px;">
@@ -3921,7 +3917,7 @@ function renderAwardsTab(body) {
 
     const list = ACHIEVEMENTS
       .map((ach) => {
-        const unlocked = isTester || state.unlockedAchievements.includes(ach.id);
+        const unlocked = state.unlockedAchievements.includes(ach.id);
         const prog = unlocked ? ach.target : Math.min(ach.target, getAchievementProgress(ach));
         const pct = Math.round((prog / ach.target) * 100);
         return { ach, unlocked, prog, pct };
@@ -4013,6 +4009,14 @@ function renderSettingsTab(body) {
           <input id="acct-rec-curr-pw" type="password" class="search-input" placeholder="Confirm current password" autocomplete="current-password" required />
           <button class="btn-primary" style="justify-content:center;padding:9px 12px;font-size:12px;" id="acct-rec-submit-btn" type="submit">Generate New Recovery Code</button>
         </form>
+
+        <div class="setting-row" style="border-top:1px solid rgba(255,255,255,0.06);padding-top:10px;margin-top:4px;">
+          <div>
+            <div class="setting-label" style="color:#fca5a5;">Delete Account</div>
+            <div class="setting-sub">Permanently erase your account &amp; saved progress</div>
+          </div>
+          <button class="btn-danger" id="account-delete-btn" type="button" style="padding:6px 10px;font-size:11.5px;">Delete</button>
+        </div>
       </div>`
     : `
       <div class="section-heading">Account</div>
@@ -4043,49 +4047,6 @@ function renderSettingsTab(body) {
           ${[5, 10, 20, 35, 50, 100].map((v) => `<option value="${v}" ${(s.weeklyGoalKm || 10) === v ? 'selected' : ''}>${v} km</option>`).join('')}
         </select>
       </div>
-    </div>
-
-    <div class="section-heading">Tester Mode</div>
-    <div class="setting-group">
-      <div class="setting-row">
-        <div>
-          <div class="setting-label">Unlock Everything (Tester Mode)</div>
-          <div class="setting-sub">Unlocks all Travel Pets, Clothing, Achievements &amp; Landmarks while ON</div>
-        </div>
-        <label class="toggle"><input type="checkbox" id="opt-tester-mode" ${s.testerMode ? 'checked' : ''}><span class="toggle-track"></span></label>
-      </div>
-      ${s.testerMode ? `
-      <div class="setting-row">
-        <div>
-          <div class="setting-label">Preview Level-Up Screen</div>
-          <div class="setting-sub">Grant XP to trigger the next Level-Up celebration &amp; rewards</div>
-        </div>
-        <button class="mini-btn accent" id="tester-levelup-btn" type="button">+1 Level</button>
-      </div>
-      <div class="setting-row">
-        <div>
-          <div class="setting-label">Preview Falling Weather</div>
-          <div class="setting-sub">Test snow, rain &amp; storm effects zoomed in</div>
-        </div>
-        <select id="tester-weather-select" class="mini-btn" style="padding:6px 8px;">
-          <option value="live" ${(!weather || weather.override === 'live') ? 'selected' : ''}>Live Real Weather</option>
-          <option value="snow" ${weather?.override === 'snow' ? 'selected' : ''}>❄️ Snow</option>
-          <option value="rain" ${weather?.override === 'rain' ? 'selected' : ''}>🌧 Rain</option>
-          <option value="heavy_rain" ${weather?.override === 'heavy_rain' ? 'selected' : ''}>⛈ Heavy Rain</option>
-          <option value="thunder" ${weather?.override === 'thunder' ? 'selected' : ''}>⚡ Storm</option>
-          <option value="clear" ${weather?.override === 'clear' ? 'selected' : ''}>☀️ Clear Sun</option>
-          <option value="fog" ${weather?.override === 'fog' ? 'selected' : ''}>🌫 Fog</option>
-        </select>
-      </div>
-      <div class="setting-row">
-        <div>
-          <div class="setting-label">Preview County (HUD)</div>
-          <div class="setting-sub">Jump to any NI county to test dynamic HUD &amp; roads</div>
-        </div>
-        <select id="tester-county-select" class="mini-btn" style="padding:6px 8px;">
-          ${NI_COUNTIES.map((c) => `<option value="${c.id}" ${currentCounty?.id === c.id ? 'selected' : ''}>${escapeHtml(c.shortName)}</option>`).join('')}
-        </select>
-      </div>` : ''}
     </div>
 
     <div class="section-heading">Road Matching (Wiggle Room)</div>
@@ -4239,6 +4200,20 @@ function renderSettingsTab(body) {
       <button class="btn-danger" id="reset-btn" type="button">Reset Progress</button>
     </div>
     <input type="file" id="import-file" accept=".json,application/json" class="hidden" />
+
+    <div class="section-heading">Legal &amp; About</div>
+    <div class="setting-group">
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">NI Roads 3D · v1.0.0</div>
+          <div class="setting-sub">All 6 Counties of Northern Ireland · OpenStreetMap Data</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <a class="mini-btn" href="./privacy.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Privacy</a>
+          <a class="mini-btn" href="./terms.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">Terms</a>
+        </div>
+      </div>
+    </div>
   `;
 
   body.querySelectorAll('[data-map-theme]').forEach((btn) => {
@@ -4362,59 +4337,26 @@ function renderSettingsTab(body) {
     };
   }
 
-  body.querySelector('#opt-tester-mode').onchange = (e) => {
-    s.testerMode = e.target.checked;
-    if (!s.testerMode && weather && weather.override !== 'live') {
-      weather.setOverride('live');
-    }
-    markSettingsModified();
-    saveState(state);
-    renderLandmarks();
-    updateHudStats();
-    renderSettingsTab(body);
-    showToast({
-      type: 'landmark',
-      icon: '🛠',
-      kicker: 'Tester Mode',
-      title: s.testerMode ? 'Tester Mode ON — Everything Unlocked!' : 'Tester Mode OFF — Normal Progression',
-      meta: s.testerMode ? 'All Travel Pets, Clothing, Trophies & Landmarks unlocked' : 'Restored real achievement & unlock requirements'
-    });
-  };
-
-  const testerLvlBtn = body.querySelector('#tester-levelup-btn');
-  if (testerLvlBtn) {
-    testerLvlBtn.onclick = () => {
-      const info = getLevelInfo(state.xp);
-      const needed = info.isMax ? 0 : Math.max(1, info.xpNeededForNext);
-      if (needed > 0) {
-        closeDrawer();
-        awardXp(needed, 'Tester Mode');
-        saveState(state);
-        updateHudStats();
-      } else {
-        openLevelUpModal(info, getLevelUpRewards(info.level));
-      }
-    };
-  }
-
-  const testerWeatherSel = body.querySelector('#tester-weather-select');
-  if (testerWeatherSel) {
-    testerWeatherSel.onchange = (e) => {
-      weather?.setOverride(e.target.value);
-      if (map) weather?.setZoomLevel(map.getZoom());
-    };
-  }
-
-  const testerCountySel = body.querySelector('#tester-county-select');
-  if (testerCountySel) {
-    testerCountySel.onchange = (e) => {
-      const target = findCountyById(e.target.value);
-      if (!target) return;
-      const [lat, lng] = target.center;
-      state.lastPosition = [lat, lng];
-      setPlayerMarker(lat, lng, currentHeading, false);
-      if (map) map.setView([lat, lng], Math.max(map.getZoom(), 14), { animate: true });
-      saveState(state);
+  const deleteAcctBtn = body.querySelector('#account-delete-btn');
+  if (deleteAcctBtn && currentSession) {
+    deleteAcctBtn.onclick = () => {
+      const ok = window.confirm(
+        `Permanently delete account "${currentSession.username}" and all saved exploration progress on this device? This cannot be undone.`
+      );
+      if (!ok) return;
+      deleteAccount(currentSession.userId);
+      currentSession = null;
+      state = createDefaultState();
+      ensureDailyChallenge(state, ROADS);
+      applyStateToUi();
+      closeDrawer();
+      openAuthGate('login');
+      showToast({
+        type: 'landmark',
+        icon: '🗑',
+        kicker: 'Account Deleted',
+        title: 'Your account & saved data were permanently removed.'
+      });
     };
   }
 

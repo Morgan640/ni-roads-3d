@@ -1,10 +1,12 @@
-const CACHE_NAME = 'ni-roads-v26';
+const CACHE_NAME = 'ni-roads-v27';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 
 const STATIC_ASSETS = [
   './',
   './index.html',
+  './privacy.html',
+  './terms.html',
   './manifest.json',
   './css/styles.css',
   './js/app.js',
