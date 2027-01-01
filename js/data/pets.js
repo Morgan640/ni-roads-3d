@@ -74,12 +74,17 @@ export function buildPetContext(state) {
     landmarks: (state?.discoveredLandmarks || []).length,
     streakDays: Number(state?.streakDays) || 0,
     bestStreakDays: Number(state?.bestStreakDays) || 0,
-    ownedPets: new Set(Array.isArray(state?.unlockedPets) ? state.unlockedPets : [])
+    ownedPets: new Set(Array.isArray(state?.unlockedPets) ? state.unlockedPets : []),
+    testerMode: Boolean(state?.settings?.testerMode)
   };
 }
 
 export function getUnlockedPetIds(ctx) {
   const unlocked = new Set(ctx?.ownedPets ? Array.from(ctx.ownedPets) : []);
+  if (ctx?.testerMode) {
+    for (const pet of TRAVEL_PETS) unlocked.add(pet.id);
+    return unlocked;
+  }
   for (const pet of TRAVEL_PETS) {
     if (pet.check(ctx)) unlocked.add(pet.id);
   }

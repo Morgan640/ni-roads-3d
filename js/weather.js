@@ -116,8 +116,20 @@ export class WeatherEngine {
     }
   }
 
-  setOverride() {
-    this.override = 'live';
+  setZoomLevel(zoom) {
+    const z = Number(zoom) || 15;
+    // Zoomed-in street view (>= 15.5) shows full falling snow/rain/sunbeams on screen;
+    // high-altitude zoom-out gently softens the overlay so the map stays readable.
+    const t = Math.max(0, Math.min(1, (z - 13.0) / 3.0));
+    const opacity = (0.30 + t * 0.70).toFixed(2);
+    if (this.canvas) {
+      this.canvas.style.opacity = opacity;
+    }
+  }
+
+  setOverride(mode = 'live') {
+    const allowed = new Set(['live', 'clear', 'cloudy', 'fog', 'drizzle', 'rain', 'heavy_rain', 'snow', 'thunder']);
+    this.override = allowed.has(mode) ? mode : 'live';
     this._applyActiveWeather();
   }
 
@@ -126,6 +138,26 @@ export class WeatherEngine {
   }
 
   getDisplayInfo() {
+    if (this.override && this.override !== 'live') {
+      const labels = {
+        clear: { label: 'Clear', icon: 'sun' },
+        cloudy: { label: 'Cloudy', icon: 'cloud' },
+        fog: { label: 'Foggy', icon: 'fog' },
+        drizzle: { label: 'Drizzle', icon: 'rain' },
+        rain: { label: 'Rain', icon: 'rain' },
+        heavy_rain: { label: 'Heavy Rain', icon: 'heavy-rain' },
+        snow: { label: 'Snow', icon: 'snow' },
+        thunder: { label: 'Storm', icon: 'storm' }
+      };
+      const meta = labels[this.override] || { label: this.override, icon: 'cloud' };
+      return {
+        ...this.liveData,
+        condition: this.override,
+        label: meta.label,
+        icon: meta.icon,
+        isPreview: true
+      };
+    }
     return {
       ...this.liveData,
       isPreview: false
@@ -238,11 +270,11 @@ export class WeatherEngine {
         this.particles.push({
           x: Math.random() * (this.width + 180) - 90,
           y: Math.random() * this.height,
-          len: (lenBase + Math.random() * 10) * depth,
+          len: (lenBase + Math.random() * 12) * depth,
           speed: (speedBase + Math.random() * 180) * depth,
           drift: (c === 'drizzle' ? -52 : c === 'rain' ? -92 : -140) * windBoost * depth,
-          width: (c === 'drizzle' ? 1.0 : 1.35) * depth,
-          alpha: ((c === 'drizzle' ? 0.22 : c === 'rain' ? 0.34 : 0.42) + Math.random() * 0.16) * Math.min(1, depth)
+          width: (c === 'drizzle' ? 1.15 : 1.55) * depth,
+          alpha: ((c === 'drizzle' ? 0.32 : c === 'rain' ? 0.44 : 0.54) + Math.random() * 0.18) * Math.min(1, depth)
         });
       }
       // Subtle passing cloud shadows during rain
@@ -260,16 +292,17 @@ export class WeatherEngine {
     }
 
     if (c === 'snow') {
-      for (let i = 0; i < 115; i++) {
-        const depth = 0.45 + Math.random() * 0.95;
+      const snowCount = Math.round(140 * ecoScale);
+      for (let i = 0; i < snowCount; i++) {
+        const depth = 0.5 + Math.random() * 1.0;
         this.particles.push({
           x: Math.random() * this.width,
           y: Math.random() * this.height,
-          r: (1.5 + Math.random() * 2.8) * depth,
-          speed: (30 + Math.random() * 42) * depth,
-          drift: (14 + Math.random() * 18) * windBoost,
+          r: (2.0 + Math.random() * 3.4) * depth,
+          speed: (36 + Math.random() * 48) * depth,
+          drift: (16 + Math.random() * 20) * windBoost,
           phase: Math.random() * Math.PI * 2,
-          alpha: 0.32 + Math.random() * 0.52
+          alpha: 0.45 + Math.random() * 0.48
         });
       }
       return;

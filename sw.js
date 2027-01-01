@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ni-roads-v21';
+const CACHE_NAME = 'ni-roads-v22';
 const TILE_CACHE_NAME = 'ni-roads-offline-tiles-v1';
 const BUILDINGS_CACHE_NAME = 'ni-roads-offline-buildings-v1';
 

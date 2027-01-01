@@ -810,14 +810,15 @@ export const MAX_LEVEL = 30;
 
 /**
  * Cumulative XP required to reach a given level (1..30).
- * Smooth, motivating early curve (Lv 2 at 150 XP) scaling up to Level 30 (~52,200 XP).
+ * Balanced, slower long-term curve (Lv 2 at 450 XP, Lv 5 at ~3,920 XP, Lv 30 at ~365k XP)
+ * so every level-up feels earned and rewarding.
  */
 export function xpForLevel(level) {
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)));
   if (lv <= 1) return 0;
   let total = 0;
   for (let i = 1; i < lv; i++) {
-    total += 150 + (i - 1) * 120;
+    total += 450 + (i - 1) * 320 + Math.floor((i - 1) * (i - 1) * 28);
   }
   return total;
 }
