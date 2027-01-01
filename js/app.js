@@ -57,17 +57,27 @@ import {
   renderPetFoodBowlSvg
 } from './data/pets.js';
 import {
+  NI_COUNTIES,
+  detectNICounty,
+  findCountyById
+} from './data/counties.js';
+import {
   loadCachedRoads,
   isCacheFresh,
   clearCachedRoads,
   fetchAllLocalRoads,
-  buildRoadSamples
+  buildRoadSamples,
+  loadAllCachedCountyRoads,
+  clearAllCachedCountyRoads,
+  fetchRoadsForCounty,
+  fetchAllNorthernIrelandRoads
 } from './overpass.js';
 import { soundEngine } from './audio.js';
 import { FogOfWar } from './fog.js';
 import { Buildings3DLayer } from './buildings3d.js';
 import {
   downloadOfflinePack,
+  downloadFullGameOffline,
   getOfflineCacheStats,
   clearOfflineTiles,
   isInsideOfflineRange,
@@ -203,6 +213,9 @@ function ensureTodayCounters() {
 let ROADS = [...FALLBACK_ROADS];
 let roadSamples = new Map(); // roadId -> [[lat, lng], ...]
 let roadSourceLabel = 'Starter roads';
+let currentCounty = detectNICounty(AREA_CENTER[0], AREA_CENTER[1]);
+const loadedCountyIds = new Set();
+const fetchingCountyIds = new Set();
 
 ensureDailyChallenge(state, ROADS);
 ensureTodayCounters();
@@ -1801,8 +1814,8 @@ function renderLandmarks() {
           ${buildBeaconPinSvg({ isShop, visited })}
           ${visited ? '<span class="beacon-visited-tick" title="Visited">✓</span>' : ''}
         </div>`,
-      iconSize: [48, 58],
-      iconAnchor: [24, 52]
+      iconSize: [52, 64],
+      iconAnchor: [26, 58]
     });
     const marker = L.marker([lm.lat, lm.lng], {
       icon,
@@ -1941,6 +1954,7 @@ function setPlayerMarker(lat, lng, headingDeg, walking = false, accuracyMeters =
   }
   syncExplorerRing(lat, lng);
   syncScreenPlayerRig();
+  syncCurrentCounty(lat, lng);
 
   // Show exact GPS accuracy ring around the character when live GPS provides it
   if (typeof accuracyMeters === 'number' && accuracyMeters > 0) {
@@ -1975,7 +1989,7 @@ function markCharacterMoving() {
   }, 1600);
 }
 
-// ── Hydrate & Load ALL Real County Antrim / Priority Roads ───────────────────
+// ── Hydrate & Load ALL Real Northern Ireland Roads (All 6 Counties + Cul-de-sacs) ─
 function hydrateRoads(list) {
   return list.map((road) => {
     const segments = road.segments && road.segments.length ? road.segments : [road.coords || []];
@@ -1991,13 +2005,96 @@ function hydrateRoads(list) {
         if (pt[1] > maxLng) maxLng = pt[1];
       }
     }
+    const bbox = Number.isFinite(minLat) ? [minLat, maxLat, minLng, maxLng] : null;
+    let county = road.county;
+    if (!county && bbox) {
+      const midLat = (bbox[0] + bbox[1]) / 2;
+      const midLng = (bbox[2] + bbox[3]) / 2;
+      county = detectNICounty(midLat, midLng).name;
+    }
     return {
       ...road,
+      county: county || 'County Antrim',
       segments,
       coords,
-      bbox: Number.isFinite(minLat) ? [minLat, maxLat, minLng, maxLng] : null
+      bbox
     };
   });
+}
+
+function mergeRoadsIntoNetwork(newRawRoads, countyId = null, announceLabel = null) {
+  if (!Array.isArray(newRawRoads) || !newRawRoads.length) return 0;
+  const existingIds = new Set(ROADS.map((r) => r.id));
+  const fresh = [];
+  for (const r of newRawRoads) {
+    if (r && r.id && !existingIds.has(r.id)) {
+      existingIds.add(r.id);
+      fresh.push(r);
+    }
+  }
+  if (countyId) loadedCountyIds.add(countyId);
+  if (!fresh.length) {
+    updateHudStats();
+    return 0;
+  }
+  ROADS = ROADS.concat(hydrateRoads(fresh));
+  roadSourceLabel = `Northern Ireland (${ROADS.length.toLocaleString()} roads · ${Math.max(1, loadedCountyIds.size)} ${loadedCountyIds.size === 1 ? 'county' : 'counties'})`;
+  rebuildSampleCache();
+  renderRoads();
+  syncFogData();
+  updateHudStats();
+  refreshDrawerIfOpen();
+  if (announceLabel) {
+    showToast({
+      type: 'achievement',
+      icon: '🗺',
+      kicker: announceLabel,
+      title: `${fresh.length.toLocaleString()} streets & cul-de-sacs loaded`,
+      meta: `${ROADS.length.toLocaleString()} total NI roads cached`
+    });
+  }
+  return fresh.length;
+}
+
+async function ensureCountyRoadsLoaded(countyId, { announce = false } = {}) {
+  const county = findCountyById(countyId);
+  if (!county || loadedCountyIds.has(county.id) || fetchingCountyIds.has(county.id)) return;
+  fetchingCountyIds.add(county.id);
+  updateHudStats();
+  try {
+    const roads = await fetchRoadsForCounty(county.id);
+    if (roads && roads.length) {
+      mergeRoadsIntoNetwork(roads, county.id, announce ? county.name : null);
+    }
+  } catch (err) {
+    console.warn(`Could not fetch roads for ${county.name}:`, err);
+  } finally {
+    fetchingCountyIds.delete(county.id);
+    updateHudStats();
+  }
+}
+
+function syncCurrentCounty(lat, lng, { silent = false } = {}) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const detected = detectNICounty(lat, lng);
+  if (!detected) return;
+  const changed = !currentCounty || currentCounty.id !== detected.id;
+  if (changed) {
+    currentCounty = detected;
+    updateHudStats();
+    if (!silent) {
+      showToast({
+        type: 'landmark',
+        icon: '🧭',
+        kicker: 'County Border Crossed',
+        title: `Welcome to ${detected.name}`,
+        meta: 'Top-left road counter updated for this county'
+      });
+    }
+    if (!loadedCountyIds.has(detected.id) && !fetchingCountyIds.has(detected.id)) {
+      ensureCountyRoadsLoaded(detected.id, { announce: !silent });
+    }
+  }
 }
 
 function applyLoadedRoads(rawRoads, label, announce = false) {
@@ -2014,16 +2111,18 @@ function applyLoadedRoads(rawRoads, label, announce = false) {
       type: 'achievement',
       icon: '🗺',
       kicker: 'Full Map Loaded',
-      title: `${ROADS.length} real streets loaded`,
-      meta: 'Ballymena · Ahoghill · Broughshane + Antrim'
+      title: `${ROADS.length.toLocaleString()} real streets loaded`,
+      meta: `${currentCounty?.name || 'Northern Ireland'} · includes estates & cul-de-sacs`
     });
   }
   if (sensors?.watchId === null) {
-    $('active-road-name').textContent = `Ready — ${ROADS.length} streets across Ballymena & Antrim`;
+    $('active-road-name').textContent = `Ready — ${ROADS.length.toLocaleString()} streets across ${currentCounty?.shortName || 'NI'}`;
   }
 }
 
 async function loadLocalRoadsNetwork(forceRefresh = false) {
+  let baseLoaded = false;
+
   if (!forceRefresh) {
     // 1. Try instant bundled County Antrim OSM dataset (1,369+ real roads, offline-ready!)
     try {
@@ -2032,18 +2131,44 @@ async function loadLocalRoadsNetwork(forceRefresh = false) {
         const bundled = await res.json();
         if (Array.isArray(bundled) && bundled.length >= 200) {
           applyLoadedRoads(bundled, `Bundled OSM (${bundled.length} roads)`, false);
-          return;
+          baseLoaded = true;
         }
       }
     } catch (err) {
       console.warn('Could not load bundled antrim-roads.json:', err);
     }
 
-    // 2. Fallback to localStorage cache if bundled file failed
-    const cached = loadCachedRoads();
-    if (cached && cached.roads && cached.roads.length >= 40) {
-      applyLoadedRoads(cached.roads, `OpenStreetMap (${cached.roads.length} roads)`, false);
-      if (isCacheFresh(cached)) return;
+    // 2. Load any downloaded Northern Ireland counties from IndexedDB (offline-ready!)
+    try {
+      const cachedCounties = await loadAllCachedCountyRoads();
+      if (cachedCounties.length) {
+        let mergedAny = 0;
+        for (const entry of cachedCounties) {
+          if (entry?.roads?.length) {
+            mergedAny += mergeRoadsIntoNetwork(entry.roads, entry.countyId, null);
+          }
+        }
+        if (mergedAny > 0 || cachedCounties.length > 0) {
+          baseLoaded = true;
+        }
+      }
+    } catch (err) {
+      console.warn('Could not read IndexedDB county roads:', err);
+    }
+
+    // 3. Fallback to localStorage cache if neither bundled nor IndexedDB loaded
+    if (!baseLoaded) {
+      const cached = loadCachedRoads();
+      if (cached && cached.roads && cached.roads.length >= 40) {
+        applyLoadedRoads(cached.roads, `OpenStreetMap (${cached.roads.length} roads)`, false);
+        if (isCacheFresh(cached)) return;
+      }
+    } else {
+      // If we are in a county that isn't cached yet, fetch it quietly in the background
+      if (currentCounty && !loadedCountyIds.has(currentCounty.id) && currentCounty.id !== 'antrim') {
+        ensureCountyRoadsLoaded(currentCounty.id, { announce: false });
+      }
+      return;
     }
   }
 
@@ -2636,11 +2761,30 @@ function updateSaverDisplay() {
 // ── HUD & Drawer Rendering ───────────────────────────────────────────────────
 function updateHudStats() {
   ensureTodayCounters();
-  const done = state.completedRoads.length;
-  const total = ROADS.length;
+  const activeCounty = currentCounty || detectNICounty(AREA_CENTER[0], AREA_CENTER[1]);
+  const countyRoads = ROADS.filter((r) => r.county === activeCounty.name);
+  const hasCountyRoads = countyRoads.length > 0;
+  const isLoadingCounty = fetchingCountyIds.has(activeCounty.id) && !hasCountyRoads;
+
+  const doneSet = new Set(state.completedRoads);
+  const done = hasCountyRoads
+    ? countyRoads.reduce((acc, r) => acc + (doneSet.has(r.id) ? 1 : 0), 0)
+    : (isLoadingCounty ? 0 : state.completedRoads.length);
+  const total = hasCountyRoads ? countyRoads.length : (isLoadingCounty ? 0 : ROADS.length);
   const pct = total ? Math.round((done / total) * 100) : 0;
+
+  const countyBadge = $('hud-county-badge');
+  if (countyBadge) {
+    countyBadge.textContent = activeCounty.shortName || activeCounty.name;
+    countyBadge.title = isLoadingCounty
+      ? `Loading ${activeCounty.name} roads…`
+      : `${activeCounty.name} · ${done.toLocaleString()} / ${total.toLocaleString()} roads (${pct}%)`;
+  }
+
   const distText = formatDist(state.totalDistanceKm || 0);
-  $('hud-progress-count').textContent = `${done} / ${total}`;
+  $('hud-progress-count').textContent = isLoadingCounty
+    ? 'Loading…'
+    : `${done.toLocaleString()} / ${total.toLocaleString()}`;
   $('hud-progress-pct').textContent = `${pct}%`;
   const distChip = $('hud-distance-chip');
   if (distChip) distChip.textContent = distText;
@@ -3611,6 +3755,15 @@ function renderSettingsTab(body) {
           <option value="clear" ${weather?.override === 'clear' ? 'selected' : ''}>☀️ Clear Sun</option>
           <option value="fog" ${weather?.override === 'fog' ? 'selected' : ''}>🌫 Fog</option>
         </select>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">Preview County (HUD)</div>
+          <div class="setting-sub">Jump to any NI county to test dynamic HUD &amp; roads</div>
+        </div>
+        <select id="tester-county-select" class="mini-btn" style="padding:6px 8px;">
+          ${NI_COUNTIES.map((c) => `<option value="${c.id}" ${currentCounty?.id === c.id ? 'selected' : ''}>${escapeHtml(c.shortName)}</option>`).join('')}
+        </select>
       </div>` : ''}
     </div>
 
@@ -3694,13 +3847,14 @@ function renderSettingsTab(body) {
     </div>
 
     <div class="offline-pack-card">
-      <div class="setting-label" style="display:flex;align-items:center;gap:6px;">📥 Offline 20-Mile Pack</div>
+      <div class="setting-label" style="display:flex;align-items:center;gap:6px;">📥 Download Full Game (Offline &amp; Low Battery)</div>
       <div id="offline-status" class="setting-sub">Checking offline storage…</div>
       <div id="offline-progress-wrap" class="offline-progress-track hidden">
         <div id="offline-progress-fill" class="offline-progress-fill" style="width:0%;"></div>
       </div>
-      <div class="btn-row" style="margin-top:2px;">
-        <button class="mini-btn accent" id="download-offline-btn" type="button">Download 20-Mi Pack</button>
+      <div class="btn-row" style="margin-top:4px;flex-wrap:wrap;">
+        <button class="mini-btn accent" id="download-full-game-btn" type="button">Download Full Game (All NI)</button>
+        <button class="mini-btn" id="download-offline-btn" type="button">20-Mi Local Pack</button>
         <button class="mini-btn hidden" id="cancel-offline-btn" type="button">Cancel</button>
         <button class="mini-btn" id="clear-offline-btn" type="button">Clear</button>
       </div>
@@ -3930,6 +4084,19 @@ function renderSettingsTab(body) {
     };
   }
 
+  const testerCountySel = body.querySelector('#tester-county-select');
+  if (testerCountySel) {
+    testerCountySel.onchange = (e) => {
+      const target = findCountyById(e.target.value);
+      if (!target) return;
+      const [lat, lng] = target.center;
+      state.lastPosition = [lat, lng];
+      setPlayerMarker(lat, lng, currentHeading, false);
+      if (map) map.setView([lat, lng], Math.max(map.getZoom(), 14), { animate: true });
+      saveState(state);
+    };
+  }
+
   body.querySelector('#opt-threshold').oninput = (e) => {
     s.completionThreshold = parseFloat(e.target.value);
     markSettingsModified();
@@ -3987,6 +4154,7 @@ function renderSettingsTab(body) {
       });
     };
   }
+  const dlFullBtn = body.querySelector('#download-full-game-btn');
   const dlBtn = body.querySelector('#download-offline-btn');
   const dlCancelBtn = body.querySelector('#cancel-offline-btn');
   const dlClearBtn = body.querySelector('#clear-offline-btn');
@@ -3997,23 +4165,29 @@ function renderSettingsTab(body) {
 
   const formatOfflineSummary = (st) => {
     if (!st.supported) return 'Offline caching unavailable in this browser.';
-    if (st.tileCount <= 0 && st.buildingCount <= 0) {
-      return `Downloads app files, roads, 3D buildings & map tiles for a ${OFFLINE_RADIUS_MILES}-mile radius. Outside that zone, assets load live.`;
+    if (st.tileCount <= 0 && st.buildingCount <= 0 && !st.meta?.fullGameDownloaded) {
+      return `Download the full game (app shell, all 6 NI counties' roads & cul-de-sacs, 3D buildings & map tiles) for minimum battery usage while playing.`;
     }
     const me = getPlayerPos();
     const inRange = st.meta ? isInsideOfflineRange(me[0], me[1], st.meta) : true;
     const distMi = st.meta ? distanceFromOfflinePackMiles(me[0], me[1], st.meta) : null;
+    const fullBadge = st.meta?.fullGameDownloaded
+      ? `Full NI game saved (${st.meta.countiesCached || loadedCountyIds.size || 6} counties · ${(st.meta.roadCount || ROADS.length).toLocaleString()} roads) · `
+      : '';
     const rangeNote = !st.meta
       ? 'Cached locally.'
       : inRange
         ? `In ${st.meta.radiusMiles || OFFLINE_RADIUS_MILES}-mi offline range${distMi !== null ? ` (${distMi.toFixed(1)} mi from center)` : ''}.`
-        : `Outside ${st.meta.radiusMiles || OFFLINE_RADIUS_MILES}-mi range (${distMi?.toFixed(1) || '?'} mi away) — streaming live.`;
-    return `${st.tileCount} tiles + ${st.buildingCount} building blocks saved · ${rangeNote}`;
+        : `Outside ${st.meta.radiusMiles || OFFLINE_RADIUS_MILES}-mi local ring (${distMi?.toFixed(1) || '?'} mi away) — streaming live.`;
+    return `${fullBadge}${st.tileCount} tiles + ${st.buildingCount} building blocks · ${rangeNote}`;
   };
 
   if (dlStatus) {
     getOfflineCacheStats().then((st) => {
-      if (!st.supported && dlBtn) dlBtn.disabled = true;
+      if (!st.supported) {
+        if (dlBtn) dlBtn.disabled = true;
+        if (dlFullBtn) dlFullBtn.disabled = true;
+      }
       dlStatus.textContent = formatOfflineSummary(st);
     });
   }
@@ -4022,9 +4196,74 @@ function renderSettingsTab(body) {
       dlController?.abort();
     };
   }
+  if (dlFullBtn) {
+    dlFullBtn.onclick = async () => {
+      dlFullBtn.disabled = true;
+      if (dlBtn) dlBtn.disabled = true;
+      dlFullBtn.textContent = 'Downloading Full Game…';
+      dlCancelBtn?.classList.remove('hidden');
+      dlBarWrap?.classList.remove('hidden');
+      dlController = new AbortController();
+      const theme = getMapThemeMeta(s.mapTheme);
+      const center = getPlayerPos();
+      try {
+        const res = await downloadFullGameOffline({
+          center,
+          themeUrl: theme.url,
+          themeSubdomains: theme.subdomains,
+          themeId: theme.id,
+          signal: dlController.signal,
+          onFetchAllRoads: async (onStep, sig) => {
+            const niRes = await fetchAllNorthernIrelandRoads((info) => {
+              onStep?.(info);
+              if (info?.roads?.length && info?.county?.id) {
+                mergeRoadsIntoNetwork(info.roads, info.county.id, null);
+              }
+            }, sig);
+            return {
+              countiesCached: niRes.countiesCached,
+              roadCount: ROADS.length
+            };
+          },
+          onFetchBuildings: async (sig) => {
+            const bldCount = buildings3d
+              ? await buildings3d.prefetchArea(center[0], center[1], sig).catch(() => 0)
+              : 0;
+            return { buildingTiles: bldCount || 0 };
+          },
+          onProgress: ({ label, pct }) => {
+            if (dlStatus) dlStatus.textContent = `${label} (${pct}%)`;
+            if (dlBarFill) dlBarFill.style.width = `${pct}%`;
+          }
+        });
+        if (res.cancelled) {
+          if (dlStatus) dlStatus.textContent = `Full-game download paused (${res.tileCount} tiles & ${ROADS.length.toLocaleString()} roads saved).`;
+        } else {
+          const st = await getOfflineCacheStats();
+          if (dlStatus) dlStatus.textContent = formatOfflineSummary(st);
+          showToast({
+            type: 'achievement',
+            icon: '📥',
+            kicker: 'Full Game Downloaded!',
+            title: `${ROADS.length.toLocaleString()} NI roads + ${res.tileCount} tiles cached`,
+            meta: 'Low-battery offline mode ready across Northern Ireland'
+          });
+        }
+      } catch (err) {
+        if (dlStatus) dlStatus.textContent = err?.message || 'Could not finish full-game download.';
+      } finally {
+        dlController = null;
+        dlFullBtn.disabled = false;
+        if (dlBtn) dlBtn.disabled = false;
+        dlFullBtn.textContent = 'Download Full Game (All NI)';
+        dlCancelBtn?.classList.add('hidden');
+      }
+    };
+  }
   if (dlBtn) {
     dlBtn.onclick = async () => {
       dlBtn.disabled = true;
+      if (dlFullBtn) dlFullBtn.disabled = true;
       dlBtn.textContent = 'Downloading…';
       dlCancelBtn?.classList.remove('hidden');
       dlBarWrap?.classList.remove('hidden');
@@ -4068,7 +4307,8 @@ function renderSettingsTab(body) {
       } finally {
         dlController = null;
         dlBtn.disabled = false;
-        dlBtn.textContent = 'Download 20-Mi Pack';
+        if (dlFullBtn) dlFullBtn.disabled = false;
+        dlBtn.textContent = '20-Mi Local Pack';
         dlCancelBtn?.classList.add('hidden');
       }
     };
@@ -4076,8 +4316,12 @@ function renderSettingsTab(body) {
   if (dlClearBtn) {
     dlClearBtn.onclick = async () => {
       dlController?.abort();
-      await clearOfflineTiles();
-      if (dlStatus) dlStatus.textContent = 'Offline 20-mile cache cleared. Tiles & buildings load live while playing.';
+      await Promise.all([
+        clearOfflineTiles(),
+        clearAllCachedCountyRoads().catch(() => false)
+      ]);
+      loadedCountyIds.clear();
+      if (dlStatus) dlStatus.textContent = 'Offline game cache cleared. Tiles, roads & buildings load live while playing.';
       if (dlBarFill) dlBarFill.style.width = '0%';
       dlBarWrap?.classList.add('hidden');
     };

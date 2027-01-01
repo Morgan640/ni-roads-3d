@@ -22,6 +22,7 @@ const APP_SHELL_FILES = [
   './js/audio.js',
   './js/buildings3d.js',
   './js/fog.js',
+  './js/items.js',
   './js/offline.js',
   './js/overpass.js',
   './js/weather.js',
@@ -29,6 +30,8 @@ const APP_SHELL_FILES = [
   './js/storage.js',
   './js/data/ni-roads.js',
   './js/data/wardrobe.js',
+  './js/data/pets.js',
+  './js/data/counties.js',
   './js/data/antrim-roads.json',
   './assets/icon-192.png',
   './assets/icon-512.png',
@@ -225,7 +228,7 @@ export async function downloadOfflinePack({
   // 1. Pre-cache app shell
   report('Saving app files…');
   const appCacheNames = await caches.keys();
-  const appCacheName = appCacheNames.find((n) => n.startsWith('ni-roads-v')) || 'ni-roads-v17';
+  const appCacheName = appCacheNames.find((n) => n.startsWith('ni-roads-v')) || 'ni-roads-v24';
   const appCache = await caches.open(appCacheName);
 
   for (const file of APP_SHELL_FILES) {
@@ -293,7 +296,9 @@ export async function downloadOfflinePack({
   const cancelled = Boolean(signal?.aborted);
   if (!cancelled) {
     const statsAfter = await getOfflineCacheStats();
+    const prevMeta = getOfflinePackMeta();
     const meta = {
+      ...(prevMeta || {}),
       center: [Number(center[0].toFixed(4)), Number(center[1].toFixed(4))],
       radiusMiles,
       radiusKm: Number((radiusMiles * 1.609344).toFixed(2)),
@@ -310,4 +315,204 @@ export async function downloadOfflinePack({
 
   const stats = await getOfflineCacheStats();
   return { total, done, failed, cancelled: true, tileCount: stats.tileCount, buildingCount: stats.buildingCount, meta: stats.meta };
+}
+
+/**
+ * Build overview map tiles (z8..z11) covering the entire Northern Ireland bounding box
+ * so the whole province works offline with minimal battery drain.
+ */
+export function buildNorthernIrelandTileUrls(themeUrl, subdomains = '') {
+  const urls = [];
+  const south = 54.02;
+  const north = 55.32;
+  const west = -8.19;
+  const east = -5.43;
+  for (const z of [8, 9, 10, 11]) {
+    const nw = latLngToTile(north, west, z);
+    const se = latLngToTile(south, east, z);
+    const minX = Math.max(0, Math.min(nw.x, se.x));
+    const maxX = Math.min(nw.max, Math.max(nw.x, se.x));
+    const minY = Math.max(0, Math.min(nw.y, se.y));
+    const maxY = Math.min(nw.max, Math.max(nw.y, se.y));
+    for (let tx = minX; tx <= maxX; tx++) {
+      for (let ty = minY; ty <= maxY; ty++) {
+        urls.push(expandTileUrl(themeUrl, subdomains, z, tx, ty));
+      }
+    }
+  }
+  return Array.from(new Set(urls));
+}
+
+/**
+ * Download the Full Game offline pack for minimum battery usage:
+ * 1. All app shell files (HTML, CSS, JS, icons, audio, datasets)
+ * 2. All 6 Northern Ireland counties' roads (including cul-de-sacs & housing estates)
+ * 3. Local 3D building footprints
+ * 4. All-NI overview map tiles (z8..z11) + 20-mile detailed local tile pack
+ */
+export async function downloadFullGameOffline({
+  center,
+  themeUrl,
+  themeSubdomains = '',
+  themeId = 'atlas',
+  signal = null,
+  onFetchAllRoads = null,
+  onFetchBuildings = null,
+  onProgress = () => {}
+}) {
+  if (!('caches' in window)) {
+    throw new Error('Offline storage is not supported in this browser.');
+  }
+
+  const niOverviewTiles = buildNorthernIrelandTileUrls(themeUrl, themeSubdomains);
+  const localTiles = buildTileUrlsAround(center[0], center[1], themeUrl, themeSubdomains, OFFLINE_RADIUS_MILES);
+  const tileUrls = Array.from(new Set([...niOverviewTiles, ...localTiles]));
+
+  const roadsWeight = onFetchAllRoads ? 24 : 0;
+  const bldWeight = onFetchBuildings ? 6 : 0;
+  const total = APP_SHELL_FILES.length + roadsWeight + bldWeight + tileUrls.length;
+  let done = 0;
+  let failed = 0;
+  let buildingTiles = 0;
+  let countiesCached = 0;
+  let roadCount = 0;
+
+  const report = (label) => {
+    onProgress({
+      label,
+      done,
+      total,
+      pct: Math.min(100, Math.round((done / Math.max(1, total)) * 100)),
+      failed
+    });
+  };
+
+  // 1. Pre-cache entire app shell
+  report('Saving full game app files…');
+  const appCacheNames = await caches.keys();
+  const appCacheName = appCacheNames.find((n) => n.startsWith('ni-roads-v')) || 'ni-roads-v24';
+  const appCache = await caches.open(appCacheName);
+
+  for (const file of APP_SHELL_FILES) {
+    if (signal?.aborted) break;
+    try {
+      const res = await fetch(file, { cache: 'reload', signal });
+      if (res.ok) await appCache.put(file, res);
+    } catch (_) {
+      failed += 1;
+    }
+    done += 1;
+    if (done % 4 === 0 || done === APP_SHELL_FILES.length) report('Saving full game app files…');
+  }
+
+  // 2. Download all 6 NI counties' roads (including cul-de-sacs & housing estates) into IndexedDB
+  if (onFetchAllRoads && !signal?.aborted) {
+    report('Downloading all Northern Ireland roads (6 counties)…');
+    let roadStepStart = done;
+    try {
+      const res = await onFetchAllRoads((info) => {
+        if (info && typeof info.index === 'number' && typeof info.total === 'number') {
+          done = roadStepStart + Math.round((info.index / Math.max(1, info.total)) * roadsWeight);
+        }
+        report(info?.label || 'Downloading NI counties…');
+      }, signal);
+      if (res) {
+        countiesCached = Number(res.countiesCached) || 0;
+        roadCount = Number(res.roadCount) || 0;
+      }
+    } catch (_) {
+      failed += 1;
+    }
+    done = roadStepStart + roadsWeight;
+  }
+
+  // 3. Cache 3D building footprints around current position
+  if (onFetchBuildings && !signal?.aborted) {
+    report('Caching 3D buildings for low-battery play…');
+    try {
+      const bldRes = await onFetchBuildings(signal);
+      if (bldRes && typeof bldRes.buildingTiles === 'number') {
+        buildingTiles = bldRes.buildingTiles;
+      }
+    } catch (_) {
+      failed += 1;
+    }
+    done += bldWeight;
+  }
+
+  // 4. Download all-NI overview tiles + 20-mile detailed local tiles
+  const tileCache = await caches.open(OFFLINE_TILE_CACHE);
+  const concurrency = 6;
+  let idx = 0;
+
+  async function worker() {
+    while (idx < tileUrls.length && !signal?.aborted) {
+      const myIdx = idx++;
+      const url = tileUrls[myIdx];
+      try {
+        const hit = await tileCache.match(url);
+        if (!hit) {
+          const res = await fetch(url, { mode: 'cors', signal });
+          if (res && (res.ok || res.type === 'opaque')) {
+            await tileCache.put(url, res);
+          } else {
+            failed += 1;
+          }
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') break;
+        failed += 1;
+      }
+      done += 1;
+      if (myIdx % 6 === 0 || myIdx === tileUrls.length - 1) {
+        report(`Caching NI + local map tiles (${myIdx + 1}/${tileUrls.length})…`);
+      }
+    }
+  }
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+
+  const cancelled = Boolean(signal?.aborted);
+  if (!cancelled) {
+    const statsAfter = await getOfflineCacheStats();
+    const meta = {
+      center: [Number(center[0].toFixed(4)), Number(center[1].toFixed(4))],
+      radiusMiles: OFFLINE_RADIUS_MILES,
+      radiusKm: Number(OFFLINE_RADIUS_KM.toFixed(2)),
+      themeId,
+      tileCount: statsAfter.tileCount,
+      buildingTiles: Math.max(buildingTiles, statsAfter.buildingCount),
+      fullGameDownloaded: true,
+      countiesCached,
+      roadCount,
+      downloadedAt: Date.now()
+    };
+    try {
+      localStorage.setItem(OFFLINE_META_KEY, JSON.stringify(meta));
+    } catch (_) {}
+    return {
+      total,
+      done,
+      failed,
+      cancelled: false,
+      tileCount: statsAfter.tileCount,
+      buildingCount: statsAfter.buildingCount,
+      countiesCached,
+      roadCount,
+      meta
+    };
+  }
+
+  const stats = await getOfflineCacheStats();
+  return {
+    total,
+    done,
+    failed,
+    cancelled: true,
+    tileCount: stats.tileCount,
+    buildingCount: stats.buildingCount,
+    countiesCached,
+    roadCount,
+    meta: stats.meta
+  };
 }
