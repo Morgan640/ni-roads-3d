@@ -1,5 +1,3 @@
-
--- 1) PUBLIC leaderboard table: nothing sensitive (no email, no game state)
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   username text not null default 'Explorer',
