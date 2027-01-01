@@ -493,32 +493,53 @@ export async function sbLogout() {
 }
 
 /**
- * Upsert user profile, Terms acceptance timestamp, and full exploration state to Supabase `public.profiles`.
+ * Sync ONLY the public leaderboard score (username, xp, roads_walked) for the signed-in user.
+ * Guests (no Supabase session) are skipped. Never sends email.
+ */
+export async function sbSyncScore(session, state) {
+  if (!isSupabaseEnabled() || !session?.userId || session.provider !== 'supabase') return false;
+  const token = await sbGetValidAccessToken();
+  if (!token) return false;
+  try {
+    const res = await fetch(`${sbUrl}/rest/v1/profiles?on_conflict=id`, {
+      method: 'POST',
+      headers: sbHeaders(token, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify({
+        id: session.userId,
+        username: String(session.displayName || session.username || 'Explorer').slice(0, 32),
+        xp: Math.max(0, Math.floor(Number(state?.xp) || 0)),
+        roads_walked: Array.isArray(state?.completedRoads) ? state.completedRoads.length : 0,
+        updated_at: new Date().toISOString()
+      })
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Save public score (`public.profiles`) + private game state (`public.player_state`).
  */
 export async function sbSaveProfile(session, state, termsAcceptedAt = null) {
   if (!isSupabaseEnabled() || !session?.userId) return false;
   const token = await sbGetValidAccessToken();
   if (!token) return false;
+  const scoreOk = await sbSyncScore(session, state);
   try {
     const payload = {
       id: session.userId,
-      username: session.displayName || session.username || 'Explorer',
-      email: session.email || null,
-      xp: Number(state?.xp) || 0,
-      total_distance_km: Number(state?.totalDistanceKm) || 0,
-      completed_roads_count: Array.isArray(state?.completedRoads) ? state.completedRoads.length : 0,
       state: state || {},
+      total_distance_km: Number(state?.totalDistanceKm) || 0,
       updated_at: new Date().toISOString()
     };
-    if (termsAcceptedAt) {
-      payload.terms_accepted_at = termsAcceptedAt;
-    }
-    const res = await fetch(`${sbUrl}/rest/v1/profiles`, {
+    if (termsAcceptedAt) payload.terms_accepted_at = termsAcceptedAt;
+    const res = await fetch(`${sbUrl}/rest/v1/player_state?on_conflict=id`, {
       method: 'POST',
       headers: sbHeaders(token, { Prefer: 'resolution=merge-duplicates,return=minimal' }),
       body: JSON.stringify(payload)
     });
-    return res.ok;
+    return scoreOk && res.ok;
   } catch (_) {
     return false;
   }
@@ -529,11 +550,20 @@ export async function sbLoadProfile(userId) {
   const token = await sbGetValidAccessToken();
   if (!token) return null;
   try {
-    const rows = await sbFetchJson(`/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=*`, {
-      method: 'GET',
-      headers: sbHeaders(token)
-    });
-    return Array.isArray(rows) && rows.length ? rows[0] : null;
+    const [stateRows, profRows] = await Promise.all([
+      sbFetchJson(`/rest/v1/player_state?id=eq.${encodeURIComponent(userId)}&select=state,terms_accepted_at`, {
+        method: 'GET',
+        headers: sbHeaders(token)
+      }),
+      sbFetchJson(`/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}&select=username,xp,roads_walked`, {
+        method: 'GET',
+        headers: sbHeaders(token)
+      })
+    ]);
+    const st = Array.isArray(stateRows) && stateRows[0] ? stateRows[0] : null;
+    const pr = Array.isArray(profRows) && profRows[0] ? profRows[0] : null;
+    if (!st && !pr) return null;
+    return { ...(pr || {}), ...(st || {}) };
   } catch (_) {
     return null;
   }
@@ -544,23 +574,30 @@ export async function sbDeleteProfile(userId) {
   const token = await sbGetValidAccessToken();
   if (!token) return false;
   try {
-    const res = await fetch(`${sbUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+    const a = await fetch(`${sbUrl}/rest/v1/player_state?id=eq.${encodeURIComponent(userId)}`, {
       method: 'DELETE',
       headers: sbHeaders(token)
     });
-    return res.ok;
+    const b = await fetch(`${sbUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+      headers: sbHeaders(token)
+    });
+    return a.ok && b.ok;
   } catch (_) {
     return false;
   }
 }
 
-export async function sbFetchLeaderboard(limit = 30) {
+/**
+ * Global leaderboard — readable by everyone (guests included).
+ * Only requests username, xp, roads_walked (never email). Top 50 by XP.
+ */
+export async function sbFetchLeaderboard(limit = 50) {
   if (!isSupabaseEnabled()) return null;
   try {
-    const token = (await sbGetValidAccessToken()) || null;
     const rows = await sbFetchJson(
-      `/rest/v1/profiles?select=id,username,xp,total_distance_km,completed_roads_count&order=xp.desc&limit=${Math.min(50, limit)}`,
-      { method: 'GET', headers: sbHeaders(token) }
+      `/rest/v1/profiles?select=username,xp,roads_walked&order=xp.desc&limit=${Math.min(50, limit)}`,
+      { method: 'GET', headers: sbHeaders(null) }
     );
     return Array.isArray(rows) ? rows : null;
   } catch (_) {

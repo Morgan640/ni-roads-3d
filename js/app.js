@@ -136,7 +136,8 @@ import {
   sbLogout,
   sbSaveProfile,
   sbLoadProfile,
-  sbDeleteProfile
+  sbDeleteProfile,
+  sbFetchLeaderboard
 } from './supabase.js';
 
 // ── Map Themes (Free, no API key, no watermark) ──────────────────────────────
@@ -313,7 +314,39 @@ let activeShopSection = 'consumables'; // 'consumables' | 'clothing'
 let activeStyleSlot = 'hat'; // 'hat' | 'shirt' | 'shoes' | 'look'
 let activeAwardsView = 'trophies'; // 'trophies' | 'sites'
 let awardsFilter = 'all'; // 'all' | 'unlocked' | 'todo'
-let boardSort = 'distance'; // 'distance' | 'roads' | 'xp'
+let boardSort = 'xp'; // 'distance' | 'roads' | 'xp'
+const BOARD_CACHE_KEY = 'ni_roads_global_board_v1';
+let cloudBoardRows = null; // [{username, xp, roads_walked}] from Supabase (or cached copy)
+let cloudBoardFetchedAt = 0;
+let cloudBoardLoading = false;
+
+function loadCachedBoard() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BOARD_CACHE_KEY) || 'null');
+    if (raw && Array.isArray(raw.rows)) return raw.rows;
+  } catch (_) {}
+  return null;
+}
+
+function refreshGlobalBoard(body) {
+  if (!isSupabaseEnabled() || cloudBoardLoading) return;
+  if (cloudBoardRows && Date.now() - cloudBoardFetchedAt < 30000) return;
+  cloudBoardLoading = true;
+  sbFetchLeaderboard(50)
+    .then((rows) => {
+      if (!rows) return;
+      cloudBoardRows = rows;
+      cloudBoardFetchedAt = Date.now();
+      try {
+        localStorage.setItem(BOARD_CACHE_KEY, JSON.stringify({ at: cloudBoardFetchedAt, rows }));
+      } catch (_) {}
+      if (activeDrawerTab === 'board' && body?.isConnected) renderBoardTab(body);
+    })
+    .catch(() => {})
+    .finally(() => {
+      cloudBoardLoading = false;
+    });
+}
 let roadsFilter = 'all';
 let roadsAreaFilter = 'all';
 let roadsSearch = '';
@@ -3727,7 +3760,39 @@ function refreshPlayerCharacterVisuals() {
 }
 
 function renderBoardTab(body) {
-  const realEntries = getLeaderboardEntries(currentSession?.userId || null, state);
+  refreshGlobalBoard(body);
+  const cloudRows = cloudBoardRows || (isSupabaseEnabled() ? loadCachedBoard() : null);
+  const myName = String(currentSession?.displayName || currentSession?.username || '').trim().toLowerCase();
+  let realEntries;
+  if (cloudRows) {
+    realEntries = cloudRows
+      .filter((r) => !(currentSession && myName && String(r.username || '').trim().toLowerCase() === myName))
+      .map((r, i) => ({
+        id: `cloud-${i}`,
+        displayName: String(r.username || 'Explorer').slice(0, 32),
+        roadsCount: Math.max(0, Number(r.roads_walked) || 0),
+        distanceKm: 0,
+        xp: Math.max(0, Number(r.xp) || 0),
+        streakDays: 0,
+        character: null,
+        isYou: false
+      }));
+    if (currentSession) {
+      realEntries.push({
+        id: currentSession.userId || 'me',
+        displayName: String(currentSession.displayName || 'You').slice(0, 32),
+        roadsCount: state.completedRoads.length,
+        distanceKm: Number(state.totalDistanceKm) || 0,
+        xp: Number(state.xp) || 0,
+        streakDays: Number(state.streakDays) || 0,
+        character: state.character,
+        isYou: true
+      });
+    }
+  } else {
+    // Offline / Supabase unreachable: fall back to accounts saved on this device
+    realEntries = getLeaderboardEntries(currentSession?.userId || null, state);
+  }
   const entries = [...realEntries];
 
   if (!currentSession) {
@@ -3820,7 +3885,7 @@ function renderBoardTab(body) {
     ${top3.length >= 2 ? `<div class="podium-grid">${podiumHtml}</div>` : ''}
     <div class="board-list">${listHtml}</div>
     ${emptyInviteHtml}
-    <p class="board-note">Shows real player accounts saved on this device only. Global cross-device rankings require a cloud backend.</p>
+    <p class="board-note">${cloudRows ? 'Global leaderboard — top 50 explorers by XP. Log in to sync your own score.' : 'Offline — showing accounts saved on this device. Global rankings return when you are back online.'}</p>
   `;
 
   body.querySelectorAll('[data-sort]').forEach((btn) => {
