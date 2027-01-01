@@ -125,6 +125,9 @@ import {
   isSupabaseEnabled,
   getPendingRecoveryToken,
   clearPendingRecoveryToken,
+  getPendingRecoveryError,
+  clearPendingRecoveryError,
+  processUrlRecovery,
   sbRestoreSession,
   sbSignUp,
   sbLogin,
@@ -5267,6 +5270,7 @@ function showAuthError(msg) {
 
 function setAuthTab(tab) {
   showAuthError('');
+  if ($('auth-title')) $('auth-title').textContent = 'NI Roads 3D';
   $('auth-recovery-view')?.classList.add('hidden');
   $('auth-new-password-form')?.classList.add('hidden');
   $('forgot-sent-msg')?.classList.add('hidden');
@@ -5288,6 +5292,7 @@ function openAuthGate(tab = 'login') {
 
 function openNewPasswordView() {
   showAuthError('');
+  if ($('auth-title')) $('auth-title').textContent = 'Set New Password';
   $('auth-tabs')?.classList.add('hidden');
   $('auth-login-form')?.classList.add('hidden');
   $('auth-signup-form')?.classList.add('hidden');
@@ -5295,11 +5300,13 @@ function openNewPasswordView() {
   $('auth-recovery-view')?.classList.add('hidden');
   $('auth-new-password-form')?.classList.remove('hidden');
   $('auth-gate')?.classList.remove('hidden');
+  setTimeout(() => $('reset-new-password')?.focus(), 80);
 }
 
 function closeAuthGate() {
   $('auth-gate')?.classList.add('hidden');
   $('auth-tabs')?.classList.remove('hidden');
+  if ($('auth-title')) $('auth-title').textContent = 'NI Roads 3D';
   showAuthError('');
 }
 
@@ -5808,6 +5815,15 @@ function bootstrap() {
       return;
     }
 
+    // If the email reset link expired or was pre-opened by an email scanner, show a clear error on Reset tab
+    const recErr = getPendingRecoveryError();
+    if (recErr) {
+      clearPendingRecoveryError();
+      openAuthGate('forgot');
+      showAuthError(recErr);
+      return;
+    }
+
     // Restore Supabase cloud session if connected
     if (isSupabaseEnabled()) {
       const sbSess = await sbRestoreSession().catch(() => null);
@@ -5835,6 +5851,22 @@ function bootstrap() {
   };
 
   initTermsGate(startGameplayAfterTerms);
+
+  // Also catch password-reset links if the browser opens the link in an already-open tab/PWA
+  window.addEventListener('hashchange', async () => {
+    await supabaseReadyPromise;
+    const found = await processUrlRecovery().catch(() => false);
+    if (found && getPendingRecoveryToken()) {
+      openNewPasswordView();
+      return;
+    }
+    const err = getPendingRecoveryError();
+    if (err) {
+      clearPendingRecoveryError();
+      openAuthGate('forgot');
+      showAuthError(err);
+    }
+  });
 
   // Pause rendering & audio when tab/app is backgrounded to save battery
   document.addEventListener('visibilitychange', () => {
