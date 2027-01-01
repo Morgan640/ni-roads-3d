@@ -354,3 +354,17 @@ export function ensureDailyChallenge(state, roads) {
   state.dailyChallengeRoadId = pick.id;
   state.dailyChallengeDone = false;
 }
+
+/**
+ * Sync the signed-in player's public leaderboard score (username, xp, roads_walked) to Supabase.
+ * Skipped for Guests / offline local accounts; local storage remains the source of truth offline.
+ */
+export async function syncScoreToSupabase(session, state) {
+  if (!session || session.provider !== 'supabase') return false;
+  try {
+    const { sbSyncScore } = await import('./supabase.js');
+    return await sbSyncScore(session, state);
+  } catch (_) {
+    return false;
+  }
+}
