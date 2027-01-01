@@ -11,12 +11,13 @@ export function shortestAngleDelta(fromDeg, toDeg) {
 }
 
 export class SensorManager {
-  constructor({ onPosition, onHeading, onUpsideDownChange, onGpsStatus, onRawSpeed }) {
+  constructor({ onPosition, onHeading, onUpsideDownChange, onGpsStatus, onRawSpeed, onSpoofDetected }) {
     this.onPosition = onPosition;
     this.onHeading = onHeading;
     this.onUpsideDownChange = onUpsideDownChange;
     this.onGpsStatus = onGpsStatus;
     this.onRawSpeed = onRawSpeed;
+    this.onSpoofDetected = onSpoofDetected;
 
     this.watchId = null;
     this.orientationBound = false;
@@ -29,6 +30,9 @@ export class SensorManager {
     this.lastHeadingEmitMs = 0;
     this.ecoMode = false;
     this.gpsFilter = new GpsDriftFilter();
+    this.antiSpoof = new GpsAntiSpoofMonitor({
+      onFlagged: (info) => this.onSpoofDetected?.(info)
+    });
   }
 
   setBatterySaverAuto(enabled) {
@@ -82,6 +86,19 @@ export class SensorManager {
           ? pos.timestamp
           : Date.now();
         this.onRawSpeed?.(speedMs, ts);
+
+        // Multi-layer anti-GPS-spoofing gate (blocks teleports, mock joysticks, frozen timestamps)
+        const spoofCheck = this.antiSpoof.evaluate({
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracy: pos.coords.accuracy,
+          altitude: pos.coords.altitude,
+          altitudeAccuracy: pos.coords.altitudeAccuracy,
+          speedMs,
+          timestamp: ts
+        });
+        if (!spoofCheck.allowed) return;
+
         const filtered = this.gpsFilter.update({
           lat: pos.coords.latitude,
           lng: pos.coords.longitude,
@@ -422,5 +439,130 @@ export class SpeedSafetyMonitor {
     const snapshot = { visible: false, changed, speedMs: null };
     if (changed && this.onChange) this.onChange(snapshot);
     return snapshot;
+  }
+}
+
+/**
+ * Multi-layer client-side Anti-GPS-Spoofing Monitor.
+ * Detects and blocks:
+ *  - Impossible teleportation jumps (>250m at >160 km/h, or >1.5km in <10s)
+ *  - Rapid-fire synthetic joystick updates (<150ms apart jumping >15m)
+ *  - Frozen or backwards timestamps while moving >20m
+ *  - Mock-GPS accuracy signatures (repeated exact 0m / 1m accuracy while moving)
+ *  - Zero-variance synthetic accuracy + zero altitude + zero speed while moving
+ *  - Sustained unrealistic movement speed (>34 km/h across consecutive fixes)
+ * Allows genuine walking GPS (natural accuracy variance, 0-20 km/h) seamlessly.
+ */
+export class GpsAntiSpoofMonitor {
+  constructor({ onFlagged = null } = {}) {
+    this.onFlagged = onFlagged;
+    this.reset();
+  }
+
+  reset() {
+    this.lastFix = null;
+    this.strikes = 0;
+    this.blockedUntilMs = 0;
+    this.zeroAccStreak = 0;
+    this.flatAccStreak = 0;
+    this.fastStreak = 0;
+    this.lastAlertMs = 0;
+  }
+
+  _flag(reason, now, severe = false) {
+    this.strikes += severe ? 2 : 1;
+    if (this.strikes >= 2) {
+      this.blockedUntilMs = Math.max(this.blockedUntilMs, now + 15000);
+    }
+    if (now - this.lastAlertMs >= 8000) {
+      this.lastAlertMs = now;
+      this.onFlagged?.({
+        reason,
+        strikes: this.strikes,
+        blockedUntilMs: this.blockedUntilMs
+      });
+    }
+    return { allowed: false, reason, strikes: this.strikes };
+  }
+
+  evaluate({ lat, lng, accuracy, altitude = null, altitudeAccuracy = null, speedMs = null, timestamp = Date.now() }) {
+    const now = typeof timestamp === 'number' && Number.isFinite(timestamp) ? timestamp : Date.now();
+
+    // 1. Reject invalid / tampered coordinates or impossible negative accuracy
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      return this._flag('Invalid GPS coordinates', now, true);
+    }
+    if (typeof accuracy === 'number' && accuracy < 0) {
+      return this._flag('Invalid negative GPS accuracy', now, true);
+    }
+
+    // Active cooldown lock after spoof detection
+    if (now < this.blockedUntilMs) {
+      return { allowed: false, reason: 'Anti-spoof cooldown active', strikes: this.strikes };
+    }
+
+    if (!this.lastFix) {
+      this.lastFix = { lat, lng, accuracy, altitude, altitudeAccuracy, speedMs, ts: now };
+      return { allowed: true, reason: null, strikes: this.strikes };
+    }
+
+    const dtMs = now - this.lastFix.ts;
+    const distM = distanceKm([this.lastFix.lat, this.lastFix.lng], [lat, lng]) * 1000;
+
+    // 2. Frozen or backwards timestamp while moving significantly
+    if (dtMs <= 0 && distM > 20) {
+      return this._flag('Frozen or backwards GPS timestamp while moving', now, true);
+    }
+
+    // 3. Rapid-fire synthetic joystick updates (<150ms apart jumping >15m)
+    if (dtMs > 0 && dtMs < 150 && distM > 15) {
+      return this._flag('Synthetic rapid GPS joystick jump', now, true);
+    }
+
+    const dtSec = Math.max(0.25, dtMs / 1000);
+    const impliedKmh = (distM / dtSec) * 3.6;
+
+    // 4. Impossible teleportation (e.g. mocking location to another town or street)
+    if ((distM > 250 && impliedKmh > 160) || (distM > 1500 && dtSec < 10)) {
+      return this._flag('Impossible GPS teleport detected', now, true);
+    }
+
+    // 5. Mock-GPS zero/exact-1m accuracy signature while moving
+    const isMoving = distM > 8;
+    if (isMoving && typeof accuracy === 'number' && (accuracy === 0 || accuracy === 1)) {
+      this.zeroAccStreak += 1;
+      if (this.zeroAccStreak >= 4) {
+        return this._flag('Mock location accuracy pattern detected', now, true);
+      }
+    } else if (isMoving) {
+      this.zeroAccStreak = 0;
+    }
+
+    // 6. Zero-variance synthetic accuracy + 0 altitude + 0 reported speed while moving >25m
+    const sameAcc = typeof accuracy === 'number' && typeof this.lastFix.accuracy === 'number' && accuracy === this.lastFix.accuracy;
+    if (distM > 25 && sameAcc && (altitude === 0 || altitude === null) && (speedMs === 0 || speedMs === null)) {
+      this.flatAccStreak += 1;
+      if (this.flatAccStreak >= 5) {
+        return this._flag('Synthetic constant-accuracy mock movement detected', now, false);
+      }
+    } else if (isMoving) {
+      this.flatAccStreak = 0;
+    }
+
+    // 7. Sustained unrealistic speed (>34 km/h across 3 consecutive moving fixes)
+    if (distM > 20 && impliedKmh > 34) {
+      this.fastStreak += 1;
+      if (this.fastStreak >= 3) {
+        return this._flag('Unrealistic travel speed for walking exploration', now, false);
+      }
+    } else {
+      this.fastStreak = 0;
+      if (this.strikes > 0 && isMoving && impliedKmh <= 16) {
+        this.strikes = Math.max(0, this.strikes - 1);
+      }
+    }
+
+    this.lastFix = { lat, lng, accuracy, altitude, altitudeAccuracy, speedMs, ts: now };
+    return { allowed: true, reason: null, strikes: this.strikes };
   }
 }

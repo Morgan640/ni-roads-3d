@@ -80,6 +80,42 @@
     </div>
   </div>
 
+  <!-- Mandatory First-Launch Terms & Conditions Gate -->
+  <div id="terms-gate" class="terms-gate hidden" role="dialog" aria-modal="true" aria-labelledby="terms-gate-title">
+    <div class="terms-card">
+      <div id="terms-accept-view">
+        <div class="terms-header">
+          <img src="./assets/icon-192.png" alt="NI Roads 3D" class="terms-logo" />
+          <div>
+            <h2 id="terms-gate-title" class="terms-title">Terms &amp; Conditions</h2>
+            <p class="terms-sub">Please review and agree before using NI Roads 3D</p>
+          </div>
+        </div>
+
+        <div class="terms-scroll" tabindex="0">
+          <p><strong>1. Assumption of Risk &amp; Personal Safety (No Liability for Injuries):</strong> NI Roads 3D is an outdoor walking game. You are solely responsible for your own safety and awareness at all times. Stay alert to traffic, crossings, uneven surfaces, weather, and surroundings, and <strong>never</strong> use the app while driving or operating any vehicle. To the fullest extent permitted by law, the creator and operator of NI Roads 3D are <strong>not liable</strong> for any personal injury, accident, fall, collision, property damage, or loss occurring while using this app.</p>
+          <p><strong>2. In-App Purchases &amp; No Refunds:</strong> Any in-app purchases, virtual items, consumables, or digital cosmetics are <strong>final and non-refundable</strong>, except where required by applicable consumer law or Google Play / Apple App Store refund policies. Virtual items have no real-world monetary value and cannot be exchanged for cash.</p>
+          <p><strong>3. Fair Play &amp; Anti-GPS Spoofing:</strong> You agree to play fairly using genuine real-world walking movement. GPS spoofing, mock location apps, emulators, or location tampering are strictly prohibited and may result in blocked progress or account removal.</p>
+          <p><strong>4. Respect Private Property &amp; Local Laws:</strong> Do not trespass onto private property, closed roads, or restricted areas. Always obey local laws and highway rules.</p>
+          <p><strong>5. "As-Is" Service &amp; Limitation of Liability:</strong> NI Roads 3D is provided "as is" and "as available" without warranties of any kind. We do not guarantee uninterrupted service, GPS accuracy, or map completeness, and disclaim liability for any indirect, incidental, or consequential damages to the maximum extent permitted by law.</p>
+          <p class="terms-links">By tapping <strong>Agree</strong>, you accept our full <a href="./terms.html" target="_blank" rel="noopener noreferrer">Terms of Use</a> and <a href="./privacy.html" target="_blank" rel="noopener noreferrer">Privacy Policy</a>.</p>
+        </div>
+
+        <div class="terms-actions">
+          <button id="terms-disagree-btn" class="terms-btn-decline" type="button">Disagree</button>
+          <button id="terms-agree-btn" class="btn-primary terms-btn-agree" type="button">Agree &amp; Play</button>
+        </div>
+      </div>
+
+      <div id="terms-declined-view" class="terms-declined hidden">
+        <div class="terms-declined-icon" aria-hidden="true">🚫</div>
+        <h2 class="terms-title">Cannot Use NI Roads 3D</h2>
+        <p class="terms-declined-text">You declined the Terms &amp; Conditions. Because accepting these terms is required for safety and legal protection, you cannot access or use NI Roads 3D.</p>
+        <button id="terms-review-btn" class="mini-btn" type="button">Review Terms Again</button>
+      </div>
+    </div>
+  </div>
+
   <div id="app-shell">
     <!-- Full-screen Map Viewport -->
     <main id="map-stage" aria-label="Northern Ireland exploration map">

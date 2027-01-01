@@ -5494,8 +5494,80 @@ function applyEcoMode(eco) {
   if (sensors) sensors.setEcoMode(enabled);
 }
 
+const TERMS_ACCEPTED_KEY = 'ni_roads_terms_accepted_v1';
+
+function hasAcceptedTerms() {
+  try {
+    return localStorage.getItem(TERMS_ACCEPTED_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+}
+
+function initTermsGate(onAccepted) {
+  const gate = $('terms-gate');
+  const acceptView = $('terms-accept-view');
+  const declinedView = $('terms-declined-view');
+  const agreeBtn = $('terms-agree-btn');
+  const disagreeBtn = $('terms-disagree-btn');
+  const reviewBtn = $('terms-review-btn');
+  if (!gate) {
+    onAccepted?.();
+    return;
+  }
+
+  if (hasAcceptedTerms()) {
+    document.body.classList.remove('terms-locked');
+    gate.classList.add('hidden');
+    onAccepted?.();
+    return;
+  }
+
+  // Lock out the entire app until the user explicitly agrees to Terms & Conditions
+  document.body.classList.add('terms-locked');
+  gate.classList.remove('hidden');
+  acceptView?.classList.remove('hidden');
+  declinedView?.classList.add('hidden');
+
+  if (disagreeBtn) {
+    disagreeBtn.onclick = () => {
+      acceptView?.classList.add('hidden');
+      declinedView?.classList.remove('hidden');
+      document.body.classList.add('terms-locked');
+    };
+  }
+  if (reviewBtn) {
+    reviewBtn.onclick = () => {
+      declinedView?.classList.add('hidden');
+      acceptView?.classList.remove('hidden');
+    };
+  }
+  if (agreeBtn) {
+    agreeBtn.onclick = () => {
+      try {
+        localStorage.setItem(TERMS_ACCEPTED_KEY, '1');
+      } catch (_) {}
+      document.body.classList.remove('terms-locked');
+      gate.classList.add('hidden');
+      if (map) {
+        setTimeout(() => {
+          map.invalidateSize();
+          syncScreenLandmarks();
+          fog?.scheduleRender();
+          buildings3d?.scheduleRender();
+        }, 60);
+      }
+      onAccepted?.();
+    };
+  }
+}
+
 // ── Bootstrap ────────────────────────────────────────────────────────────────
 function bootstrap() {
+  if (!hasAcceptedTerms()) {
+    document.body.classList.add('terms-locked');
+  }
+
   setSplashProgress(22, 'Initializing 3D map & camera…');
   soundEngine.setEnabled(state.settings.soundEnabled);
   soundEngine.setMusicEnabled(state.settings.musicEnabled !== false);
@@ -5527,6 +5599,15 @@ function bootstrap() {
       if (speedMonitor.modalVisible && typeof speedMs === 'number') {
         updateSpeedWarningReadout(speedMs);
       }
+    },
+    onSpoofDetected: ({ reason }) => {
+      showToast({
+        type: 'landmark',
+        icon: '🚫',
+        kicker: 'GPS Spoofing Blocked',
+        title: 'Real walking GPS required',
+        meta: reason || 'Irregular or mocked location was ignored'
+      });
     },
     onPosition: (pos) => {
       maybeRefreshLiveWeather(pos.lat, pos.lng, false);
@@ -5578,14 +5659,34 @@ function bootstrap() {
   updateHudStats();
   const roadsPromise = Promise.resolve(loadLocalRoadsNetwork(false)).catch(() => {});
 
-  // Automatically start tracking on app launch without displaying walk-mode UI
-  sensors.startGps();
-  const activateSensorsSilently = () => {
-    soundEngine.unlock();
-    sensors.enableOrientation();
+  const startGameplayAfterTerms = () => {
+    // Automatically start GPS tracking only after user accepts Terms & Conditions
+    sensors.startGps();
+    const activateSensorsSilently = () => {
+      soundEngine.unlock();
+      sensors.enableOrientation();
+    };
+    document.addEventListener('pointerdown', activateSensorsSilently, { once: true, passive: true });
+    document.addEventListener('touchstart', activateSensorsSilently, { once: true, passive: true });
+
+    // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
+    if (!currentSession && !isGuestDismissed()) {
+      openAuthGate('login');
+    } else if (currentSession) {
+      // Cryptographically verify session token hash (upgrades legacy sessions without logging out)
+      verifyActiveSession().then((verified) => {
+        if (!verified && currentSession) {
+          currentSession = null;
+          state = createDefaultState();
+          ensureDailyChallenge(state, ROADS);
+          applyStateToUi();
+          openAuthGate('login');
+        }
+      });
+    }
   };
-  document.addEventListener('pointerdown', activateSensorsSilently, { once: true, passive: true });
-  document.addEventListener('touchstart', activateSensorsSilently, { once: true, passive: true });
+
+  initTermsGate(startGameplayAfterTerms);
 
   // Pause rendering & audio when tab/app is backgrounded to save battery
   document.addEventListener('visibilitychange', () => {
@@ -5597,22 +5698,6 @@ function bootstrap() {
       buildings3d?.scheduleRender();
     }
   });
-
-  // Show Home / Welcome Login Gate if not already logged in (exit X plays as Guest)
-  if (!currentSession && !isGuestDismissed()) {
-    openAuthGate('login');
-  } else if (currentSession) {
-    // Cryptographically verify session token hash (upgrades legacy sessions without logging out)
-    verifyActiveSession().then((verified) => {
-      if (!verified && currentSession) {
-        currentSession = null;
-        state = createDefaultState();
-        ensureDailyChallenge(state, ROADS);
-        applyStateToUI();
-        openAuthGate('login');
-      }
-    });
-  }
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
