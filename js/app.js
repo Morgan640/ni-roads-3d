@@ -3943,7 +3943,7 @@ function renderAwardsTab(body) {
           <div class="county-bar">
             <div class="county-bar-fill" style="width:${pct}%;background:${unlocked ? 'var(--accent-emerald)' : 'var(--road-red)'};"></div>
           </div>
-          <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);margin-top:4px;">${prog} / ${ach.target}${ach.metric === 'pct' ? '%' : ''}${isTester ? ' · Tester Unlocked' : ''}</div>
+          <div style="font-family:var(--font-mono);font-size:10.5px;color:var(--text-muted);margin-top:4px;">${prog} / ${ach.target}${ach.metric === 'pct' ? '%' : ''}</div>
         </div>`).join('')
       : `<div class="site-card" style="text-align:center;padding:18px 14px;"><div class="award-desc">${awardsFilter === 'unlocked' ? 'No trophies unlocked yet — step outside and discover your first road!' : 'Every single trophy unlocked! Legend!'}</div></div>`;
 
